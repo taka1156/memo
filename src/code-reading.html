@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>コードリーディングの進め方</title>
+<meta name="description" content="知らないコードを目的から読み始めて全体から細部へ追う方法と、AI に任せる所・自分で確かめる所の分け方を図解。">
+<meta name="memo:tags" content="開発プロセス, 開発ツール, AI">
+<meta name="memo:date" content="2026-11-29">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Noto+Sans+JP:wght@400;500;700&display=swap">
+<style>
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --fg: #1c2230;
+  --fg-2: #5a6376;
+  --line: #dde1e8;
+  --accent: #0077b6; /* 実際の色は memo.config.json の branding で決まり、memo:head が上書きする */
+  --chip: #eceff4;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0a0e14;
+    --surface: #111823;
+    --fg: #cdd9e5;
+    --fg-2: #7d8b9d;
+    --line: #1e2d3d;
+    --accent: #00d4ff;
+    --chip: #18222f;
+  }
+}
+/* 共通部品（ざっくり言うと・よくある誤解・番号付きの手順・表やリストの中のリンク）と
+   解説用の色（--c-ok・--c-ng・--c-warn・--c-hl）は assets/memo-parts.css にある（build・preview が読み込む）。
+   ここで書き直さない。ページ独自の色分けが要るときは、意味ごとの --c-名前 を :root に足し、凡例やラベルを付ける。
+   アクセント色（--accent）は h1・h2 の左線・段落のリンク・ボタンやタブの操作状態にだけ使う */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: 'Noto Sans JP', system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.7;
+  padding: 40px 16px 72px;
+}
+.wrap { max-width: 880px; margin: 0 auto; }
+h1 {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: clamp(1.2rem, 4vw, 1.6rem);
+  color: var(--accent);
+  letter-spacing: 0.06em;
+}
+.subtitle { color: var(--fg-2); font-size: 0.85rem; margin: 4px 0 28px; }
+h2 {
+  font-size: 1.1rem;
+  margin: 36px 0 12px;
+  padding-left: 10px;
+  border-left: 3px solid var(--accent);
+}
+h3 { font-size: 0.95rem; margin: 4px 0 6px; }
+p { margin: 8px 0; }
+a { color: var(--accent); }
+ul.plain { margin: 6px 0 6px 1.3em; }
+ul.plain li { margin: 3px 0; }
+code {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: max(0.85em, 0.68rem);
+  background: var(--chip);
+  padding: 1px 5px;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+pre {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.8rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  margin: 8px 0;
+}
+pre .cm { color: var(--fg-2); }
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px 18px;
+}
+table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+th { color: var(--fg-2); font-weight: 600; font-size: 0.8rem; }
+tbody tr:last-child td { border-bottom: none; }
+.t-wide { min-width: 560px; }
+td.rh { font-weight: 600; white-space: nowrap; }
+
+/* タブ */
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.tab {
+  border: 1px solid var(--line);
+  background: var(--chip);
+  color: var(--fg-2);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font: 600 0.78rem 'JetBrains Mono', ui-monospace, monospace;
+  cursor: pointer;
+}
+.tab[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.panel[hidden] { display: none; }
+.panel dl { display: grid; grid-template-columns: 6.5em 1fr; gap: 6px 12px; font-size: 0.88rem; }
+.panel dt { font-weight: 700; color: var(--fg-2); font-size: 0.8rem; padding-top: 2px; }
+.panel dd { margin: 0; }
+@media (max-width: 600px) {
+  .panel dl { grid-template-columns: 1fr; gap: 2px; }
+  .panel dd { margin-bottom: 8px; }
+}
+
+/* 全体から細部へのズーム */
+.zoom { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; align-items: stretch; gap: 8px; }
+.zoom .lv { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 0.85rem; }
+.zoom .lv .no { display: block; font: 700 0.72rem 'JetBrains Mono', ui-monospace, monospace; color: var(--fg-2); letter-spacing: .06em; }
+.zoom .lv h3 { margin: 2px 0 6px; }
+.zoom .lv ul { margin-left: 1.1em; }
+.zoom .lv .q { margin-top: 8px; padding-top: 6px; border-top: 1px dashed var(--line); color: var(--fg-2); font-size: 0.8rem; }
+.zoom .arr { align-self: center; color: var(--fg-2); font: 700 1.1rem 'JetBrains Mono', ui-monospace, monospace; }
+.zoom .arr::before { content: '→'; }
+@media (max-width: 720px) {
+  .zoom { grid-template-columns: 1fr; }
+  .zoom .arr { justify-self: center; }
+  .zoom .arr::before { content: '↓'; }
+}
+
+/* AI との分担 */
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.split .side { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 0.86rem; }
+.split .side ul { margin-left: 1.1em; }
+.split .side li { margin: 4px 0; }
+.who { display: inline-block; font: 700 0.72rem 'JetBrains Mono', ui-monospace, monospace; border: 1px solid var(--line); background: var(--chip); color: var(--fg-2); border-radius: 999px; padding: 1px 8px; margin-right: 6px; vertical-align: 1px; }
+@media (max-width: 600px) {
+  .split { grid-template-columns: 1fr; }
+}
+
+footer#memo-backlink {
+  margin-top: 40px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  text-align: center;
+}
+footer#memo-backlink a {
+  display: inline-block;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--fg-2);
+  font: 600 12px/1.4 'JetBrains Mono', ui-monospace, monospace;
+  letter-spacing: .08em;
+  text-decoration: none;
+}
+footer#memo-backlink a:hover { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>コードリーディング</h1>
+  <p class="subtitle">目的から入口を決めて、全体から細部へ。AI に任せる所と自分で確かめる所を分けて読む</p>
+
+  <div class="card summary">
+    <strong>ざっくり言うと</strong>
+    <ul>
+      <li>知らないコードは頭から順に読まず、「何のために読むか」を決めてから入口を選ぶ。</li>
+      <li>地図（構成）→ 道（1 本の処理の流れ）→ 地点（関数の中身）の順にズームし、分からない所は印をつけて先へ進む。</li>
+      <li>AI には探索と要約を任せ、根拠の行を自分で開いて照らし合わせ、動かして確かめる。</li>
+    </ul>
+  </div>
+
+  <h2 id="why">AI が書く時代にも読む理由</h2>
+  <p>コードを書く時間が減っても、読む時間は減らない。むしろ増える。AI が出した差分を採用するか決めるのも、AI の「この関数は〇〇しています」という説明が合っているか確かめるのも、読む力だから。</p>
+  <ul class="plain">
+    <li><b>読む時間はもともと長い</b>: 開発者の作業を記録した調査では、作業時間の平均およそ 58% がプログラムの理解に使われていた（Xia ら、2018 年）。</li>
+    <li><b>責任は採用した人にある</b>: AI の生成したコードでも、マージした時点で自分たちのコード。読まずに通すと、誰も中身を知らないコードが増えていく。</li>
+    <li><b>読み方は変わる</b>: 1 行ずつ追う地道な作業（呼び出し元の洗い出し、知らない構文の調べもの）は AI に任せられる。人に残るのは、全体の絵を作る・どこを読むか決める・説明の真偽を確かめる・「なぜこう書いたか」を判断する部分。</li>
+  </ul>
+
+  <h2 id="purpose">目的で入口が変わる</h2>
+  <p>「このリポジトリを理解したい」は広すぎて、どこから読んでも終わらない。まず目的を 1 つ決めると、読む場所と読まなくてよい場所が分かれる。</p>
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" aria-selected="true" data-panel="pu-bug">バグを直す</button>
+    <button class="tab" role="tab" aria-selected="false" data-panel="pu-feat">機能を足す</button>
+    <button class="tab" role="tab" aria-selected="false" data-panel="pu-review">レビューする</button>
+    <button class="tab" role="tab" aria-selected="false" data-panel="pu-onboard">全体をつかむ</button>
+  </div>
+  <div class="panel card" id="pu-bug">
+    <dl>
+      <dt>入口</dt><dd>エラーメッセージ・スタックトレース・ログの 1 行。文言をそのまま検索して、出している箇所を見つける。</dd>
+      <dt>進む向き</dt><dd>出力した場所から<b>呼び出し元へさかのぼる</b>。どこで値がおかしくなったかを探す。</dd>
+      <dt>読まなくてよい</dt><dd>症状に関係しない機能。正常に動いている分岐。</dd>
+      <dt>確かめ方</dt><dd>直す前に、症状を再現するテストか手順を作る。直したらそれが通ることを見る。</dd>
+    </dl>
+  </div>
+  <div class="panel card" id="pu-feat" hidden>
+    <dl>
+      <dt>入口</dt><dd>いちばん似ている既存の機能。その画面・API のルート定義から入る。</dd>
+      <dt>進む向き</dt><dd>入口から<b>呼び出し先へ下る</b>。どの層に何を置いているか（入力チェック・業務ロジック・保存）の分け方をつかむ。</dd>
+      <dt>読まなくてよい</dt><dd>似た機能の細かい業務ルール。まねるのは「形」で、中身ではない。</dd>
+      <dt>確かめ方</dt><dd>似た機能のテストを読み、同じ書き方でテストを足す。</dd>
+    </dl>
+  </div>
+  <div class="panel card" id="pu-review" hidden>
+    <dl>
+      <dt>入口</dt><dd>PR の説明と、ひもづく issue。<b>何を変えたかったか</b>を先に知る。</dd>
+      <dt>進む向き</dt><dd>テストの差分 → 本体の差分 → 差分の外（変えた関数の呼び出し元）。影響は差分の外に出る。</dd>
+      <dt>読まなくてよい</dt><dd>フォーマッターや linter が見られる所（空白・並び順）。</dd>
+      <dt>確かめ方</dt><dd>変えた条件の境目（0 件・最大・失敗したとき）がテストにあるかを見る。</dd>
+    </dl>
+  </div>
+  <div class="panel card" id="pu-onboard" hidden>
+    <dl>
+      <dt>入口</dt><dd>README・ビルド設定（<code>package.json</code> の scripts、<code>Makefile</code> など）・ディレクトリ構成。</dd>
+      <dt>進む向き</dt><dd>エントリーポイント（<code>main</code>・サーバーの起動処理・ルーティング）から、<b>代表的なリクエストを 1 本だけ</b>最後まで追う。</dd>
+      <dt>読まなくてよい</dt><dd>全ファイル。ユーティリティや設定の細部は、必要になったときに読む。</dd>
+      <dt>確かめ方</dt><dd>手元で起動し、追った処理にブレークポイントかログを置いて、想像どおりに通るかを見る。</dd>
+    </dl>
+  </div>
+
+  <h2 id="zoom">全体から細部へズームする</h2>
+  <p>いきなり関数の中身を読むと、それが全体のどこにあるか分からず、読んだそばから忘れる。縮尺を 3 段階に分けて、粗いほうから進む。</p>
+  <div class="zoom">
+    <div class="lv">
+      <span class="no">LEVEL 1</span>
+      <h3>地図：構成</h3>
+      <ul>
+        <li>ディレクトリと役割</li>
+        <li>依存しているライブラリ</li>
+        <li>起動・ビルド・テストのコマンド</li>
+      </ul>
+      <p class="q">問い: どんな部品でできているか</p>
+    </div>
+    <div class="arr" aria-hidden="true"></div>
+    <div class="lv">
+      <span class="no">LEVEL 2</span>
+      <h3>道：1 本の流れ</h3>
+      <ul>
+        <li>入口から出口までの関数の連なり</li>
+        <li>データがどう形を変えるか</li>
+        <li>分岐は主な 1 本だけ</li>
+      </ul>
+      <p class="q">問い: この入力はどこを通るか</p>
+    </div>
+    <div class="arr" aria-hidden="true"></div>
+    <div class="lv">
+      <span class="no">LEVEL 3</span>
+      <h3>地点：関数の中身</h3>
+      <ul>
+        <li>条件分岐と境目</li>
+        <li>エラー時の動き</li>
+        <li>副作用（DB・外部 API・状態）</li>
+      </ul>
+      <p class="q">問い: ここで何が起きるか</p>
+    </div>
+  </div>
+  <p class="note">LEVEL 3 で行き詰まったら、LEVEL 2 に戻って「そもそもこの関数を読む必要があるか」を見直す。読まずに「入力と出力だけ分かればよい」と箱として扱えることも多い。</p>
+
+  <h2 id="clues">入口になる手がかり</h2>
+  <div class="card table-wrap">
+    <table class="t-wide">
+      <thead><tr><th>手がかり</th><th>分かること</th><th>使いどころ</th></tr></thead>
+      <tbody>
+        <tr><td class="rh">README・docs</td><td>目的・起動方法・用語</td><td>最初に。古いこともあるので、コードと食い違ったらコードを信じる</td></tr>
+        <tr><td class="rh">ビルド設定</td><td>エントリーポイント・使っている道具・テストの流し方</td><td><code>package.json</code>・<code>Makefile</code> など。README より正確なことが多い</td></tr>
+        <tr><td class="rh">ルーティング・CLI 定義</td><td>外から呼べる機能の一覧</td><td>どの機能から読むか選ぶ目次になる</td></tr>
+        <tr><td class="rh">型・スキーマ</td><td>扱うデータの形と名前</td><td>DB のスキーマや型定義で、登場する概念を先に覚える</td></tr>
+        <tr><td class="rh">テスト</td><td>使い方の実例と、守りたい振る舞い</td><td>関数の「仕様書」として読む。テスト名は振る舞いの要約になっている</td></tr>
+        <tr><td class="rh">文字列の検索</td><td>画面の文言・エラー文・ログが出る場所</td><td><code>git grep -n '文言'</code> で、見えている現象からコードへ入る</td></tr>
+        <tr><td class="rh">Git の履歴</td><td>なぜそう書いたか・いつ入ったか</td><td>不思議な書き方を見つけたとき（次の節）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="trace">流れを追うときのコツ</h2>
+  <ol class="steps">
+    <li><b>問いを 1 つ書いてから読む</b>「ログインに失敗したとき、どこでエラーを返すか」のように、答えが出たら止められる問いにする。</li>
+    <li><b>主な道を 1 本だけ追う</b>分岐やエラー処理は、まず正常に通る道を最後まで追ってから戻る。全部の分岐を同時に追うと迷う。</li>
+    <li><b>分からない所は印をつけて飛ばす</b>知らない関数は名前から役割を仮定して先へ進み、メモに「?」を残す。全体が見えると解けることが多い。</li>
+    <li><b>動かして確かめる</b>読んだ結果は仮説。デバッガのブレークポイント、ログ、テストの追加で、本当にそこを通るか・値がそうなっているかを見る。</li>
+    <li><b>読んだ結果を図かメモに残す</b>関数の連なりを矢印で書くだけでよい。説明できない所が、まだ分かっていない所。</li>
+  </ol>
+
+  <h2 id="history">「なぜこう書いたか」は履歴に聞く</h2>
+  <p>コードが教えてくれるのは「何をしているか」まで。わざわざ遠回りしている、妙な条件がある、といった<b>理由</b>は、コミットメッセージ・PR・issue に残っていることが多い。消す前・書き換える前に履歴を見る。</p>
+<pre><span class="cm"># このファイルの変更の流れ（ファイル名が変わっても追う）</span>
+git log --oneline --follow -- src/auth/login.ts
+
+<span class="cm"># 40〜60 行目を最後に変えたコミット（空白だけの変更は無視）</span>
+git blame -w -L 40,60 src/auth/login.ts
+
+<span class="cm"># 文字列 retryCount の出現回数が変わったコミット（入った・消えた時点）</span>
+git log -S'retryCount' --oneline
+
+<span class="cm"># 関数 refreshToken の変更履歴を、差分つきで</span>
+git log -L :refreshToken:src/auth/login.ts</pre>
+  <p class="note"><code>git blame</code> が指すのは「その行を最後に触ったコミット」。一括の整形やリネームのコミットが出たら、さらにその前を見る（<code>--ignore-rev</code> で指定したコミットを飛ばせる）。Git の仕組みそのものは <a href="git-internals.html">Git の内部構造</a> を参照。</p>
+
+  <h2 id="ai">AI と分担して読む</h2>
+  <p>AI は大きなコードを短時間で見渡せるが、<b>もっともらしい間違い</b>（存在しない関数を挙げる、古い版の動きを説明する、条件を 1 つ読み落とす）もする。だから、AI の答えは「地図の下書き」として受け取り、根拠の行を自分で開いて照らし合わせる。</p>
+  <div class="split">
+    <div class="side">
+      <h3><span class="who">AI</span>任せやすい</h3>
+      <ul>
+        <li>ディレクトリ・モジュールごとの役割の要約</li>
+        <li>呼び出し元・呼び出し先の洗い出し</li>
+        <li>知らない構文・ライブラリ・正規表現の説明</li>
+        <li>処理の流れの図（シーケンス図など）の下書き</li>
+        <li>「この挙動を確かめるテスト」の下書き</li>
+      </ul>
+    </div>
+    <div class="side">
+      <h3><span class="who">自分</span>自分で確かめる</h3>
+      <ul>
+        <li>説明が本当にコードと合っているか（該当行を開く）</li>
+        <li>仕様や意図として正しいか（なぜこう書いたか）</li>
+        <li>境目とエラー時の動き（0 件・上限・失敗）</li>
+        <li>権限・入力チェックなどセキュリティに関わる所</li>
+        <li>動かしたときに本当にそうなるか</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3 style="margin-top:18px">頼み方と確かめ方</h3>
+  <ol class="steps">
+    <li><b><span class="who">自分</span>問いを決めて頼む</b>「どういうコード？」ではなく「ログイン要求がトークンを返すまでの流れを、ファイル名と行番号つきで」と、範囲と形を指定する。</li>
+    <li><b><span class="who">AI</span>根拠つきで答えさせる</b>説明の各段に、根拠のファイルと行を付けさせる。根拠が付かない説明は推測として扱う。</li>
+    <li><b><span class="who">自分</span>根拠を開いて照らし合わせる</b>挙げられた行を実際に開く。関数が存在するか、条件が説明どおりか、別の分岐を見落としていないか。</li>
+    <li><b><span class="who">自分</span>動かして確かめる</b>大事な所は、テストやログで実際の動きを見る。AI にテストを書かせてもよいが、何を確かめるテストかは自分で読む。</li>
+  </ol>
+  <p class="note">AI にリポジトリの規約を毎回説明させないために、規約や読み方のヒントを指示ファイルに書いておく方法もある（<a href="agent-instructions.html">CLAUDE.md / AGENTS.md / Skills</a>）。</p>
+
+  <h2 id="myths">よくある誤解</h2>
+  <details class="myth"><summary>知らないコードは、最初のファイルから順番に全部読むものだ</summary><p>全部を読み終える前に最初のほうを忘れる。目的を決めて入口を選び、必要な道だけを追う。読まない所を決めることも読み方のうち。</p></details>
+  <details class="myth"><summary>AI が説明してくれるので、もうコードを読む必要はない</summary><p>AI の説明は外れることがあり、それに気づけるのは根拠の行を読める人だけ。AI に任せられるのは探す・まとめる作業で、合っているかの判断は残る。</p></details>
+  <details class="myth"><summary>コメントやドキュメントに書いてあることが正しい動きだ</summary><p>コメントや README は、コードを直したときに直し忘れられて古くなりやすい。食い違ったら、実際に動くのはコードのほう。食い違いを見つけたら直しておく。</p></details>
+  <details class="myth"><summary>読んで理解できたなら、それで確かだ</summary><p>読んで得たのは仮説。設定や実行時の値で別の分岐に入ることもある。大事な所はデバッガ・ログ・テストで実際の動きを確かめる。</p></details>
+
+  <h2 id="related">関連メモ</h2>
+  <ul class="related">
+    <li><a href="git-internals.html">Git の内部構造</a> — 履歴を読むときの <code>log</code>・<code>blame</code> が何を見ているか</li>
+    <li><a href="testing-strategy.html">テスト戦略</a> — 読んだ仮説を確かめるテストをどこに書くか</li>
+    <li><a href="ai-agents.html">AI エージェントとツール呼び出し</a> — AI がリポジトリを検索・読み込みする仕組み</li>
+    <li><a href="agent-instructions.html">CLAUDE.md / AGENTS.md / Skills</a> — 読み方のヒントを AI に渡しておく置き場</li>
+    <li><a href="llm-basics.html">LLM の仕組み</a> — もっともらしい間違いが起きる理由</li>
+  </ul>
+
+  <h2 id="sources">参考</h2>
+  <ul class="sources">
+    <li><a href="https://doi.org/10.1109/TSE.2017.2734091">Xia, Bao, Lo, Xing, Hassan, Li: Measuring Program Comprehension: A Large-Scale Field Study with Professionals</a>（IEEE Transactions on Software Engineering, 2018）</li>
+    <li><a href="https://git-scm.com/docs/git-blame">git-blame Documentation</a></li>
+    <li><a href="https://git-scm.com/docs/git-log">git-log Documentation</a>（<code>-S</code>・<code>-L</code>・<code>--follow</code>）</li>
+    <li><a href="https://git-scm.com/docs/git-grep">git-grep Documentation</a></li>
+  </ul>
+
+  <footer id="memo-backlink"><a href="index.html">&larr; 一覧に戻る</a></footer>
+</div>
+
+<script>
+document.querySelectorAll('.tabs').forEach(group => {
+  group.addEventListener('click', e => {
+    const tab = e.target.closest('.tab');
+    if (!tab) return;
+    group.querySelectorAll('.tab').forEach(t => {
+      const on = t === tab;
+      t.setAttribute('aria-selected', String(on));
+      document.getElementById(t.dataset.panel).hidden = !on;
+    });
+  });
+});
+</script>
+
+<script type="application/json" id="memo-quiz">
+[
+  {
+    "q": "本番で「注文の合計金額がマイナスになる」というエラーログが出た。初めて触るリポジトリで、まずどこから読む？",
+    "choices": ["README を読んでから、src の最初のファイルから順に読む", "ログの文言で検索して出している箇所を見つけ、呼び出し元へさかのぼる", "注文機能に似た別の機能を探して、その作りをまねる"],
+    "answer": 1,
+    "explain": "バグを直すときの入口は症状そのもの。出力している箇所から呼び出し元へさかのぼり、どこで値がおかしくなったかを探す。似た機能をまねるのは機能を足すときの入口。",
+    "ref": "#purpose"
+  },
+  {
+    "q": "関数の中身を読み込んでいるうちに、それが全体のどこで使われるのか分からなくなった。次にすることは？",
+    "choices": ["その関数が内部で呼んでいる関数を、さらに 1 段ずつ深く読んでいく", "関数の中のコメントを全部読み、書いた人の意図を推測して補う", "1 段粗い縮尺に戻り、入口から出口までの流れの中での位置を確かめる"],
+    "answer": 2,
+    "explain": "細部で迷ったら、地図→道→地点の 1 段上（道）に戻る。流れの中での役割が分かれば、入力と出力だけ押さえて箱として扱えることも多い。",
+    "ref": "#zoom"
+  },
+  {
+    "q": "不自然に遠回りしている処理を見つけ、消したくなった。消す前に何をするのがよい？",
+    "choices": ["git log -S でその処理が入ったコミットを探し、ひもづく PR を見て理由を確かめる", "消してみてテストが全部通るなら、不要な処理だったと判断して消す", "AI に「この処理は不要か」と聞き、不要と言われたらその判断で消す"],
+    "answer": 0,
+    "explain": "コードから分かるのは「何をしているか」まで。遠回りの理由（過去の障害への対処など）はコミットや PR に残っていることが多い。テストがその理由をカバーしているとは限らない。",
+    "ref": "#history"
+  },
+  {
+    "q": "AI に処理の流れを説明させたところ、筋の通った説明が返ってきた。この説明をレビューの根拠に使う前にすることは？",
+    "choices": ["説明の筋が通っていて矛盾もないので、そのまま根拠として使う", "説明の各段の根拠になるファイルと行を出させ、自分で開いて照らし合わせる", "同じ質問を別の言い方でもう一度して、答えが同じなら根拠として使う"],
+    "answer": 1,
+    "explain": "AI はもっともらしい間違いをする。同じ答えが返っても正しい保証にはならない。根拠の行を開き、関数の有無・条件・見落とした分岐を確かめる。",
+    "ref": "#ai"
+  },
+  {
+    "q": "README には「失敗したら 3 回リトライする」とあるが、コードでは 5 回リトライしていた。実際の動きとして信じるべきなのは？",
+    "choices": ["README。設計時に決めた意図が書いてあり、コードのほうが誤っているから", "どちらとも言えないので、作者に確かめるまで動きは判断しない", "コード。実際に動くのはコードなので、README の食い違いは直す"],
+    "answer": 2,
+    "explain": "ドキュメントやコメントはコードの変更に追いつかず古くなりやすい。動きとして正しいのはコード。どちらが意図どおりかは履歴や作者に確かめ、食い違いは直しておく。",
+    "ref": "#myths"
+  }
+]
+</script>
+</body>
+</html>
