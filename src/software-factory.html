@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ソフトウェアファクトリーの全体像</title>
+<meta name="description" content="人がコードを逐一読まずに開発・リリース・運用するための、仕様・ガバナンスから防衛・復旧までの 4 層と横断の仕組み、不具合が止まる層、人と AI の責任分界を図解。">
+<meta name="memo:tags" content="開発プロセス, AI, 開発ツール">
+<meta name="memo:date" content="2026-11-29">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Noto+Sans+JP:wght@400;500;700&display=swap">
+<style>
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --fg: #1c2230;
+  --fg-2: #5a6376;
+  --line: #dde1e8;
+  --accent: #0077b6; /* 実際の色は memo.config.json の branding で決まり、memo:head が上書きする */
+  --chip: #eceff4;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0a0e14;
+    --surface: #111823;
+    --fg: #cdd9e5;
+    --fg-2: #7d8b9d;
+    --line: #1e2d3d;
+    --accent: #00d4ff;
+    --chip: #18222f;
+  }
+}
+/* 共通部品（ざっくり言うと・よくある誤解・番号付きの手順・表やリストの中のリンク）と
+   解説用の色（--c-ok・--c-ng・--c-warn・--c-hl）は assets/memo-parts.css にある（build・preview が読み込む）。
+   ここで書き直さない。ページ独自の色分けが要るときは、意味ごとの --c-名前 を :root に足し、凡例やラベルを付ける。
+   アクセント色（--accent）は h1・h2 の左線・段落のリンク・ボタンやタブの操作状態にだけ使う */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: 'Noto Sans JP', system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.7;
+  padding: 40px 16px 72px;
+}
+.wrap { max-width: 880px; margin: 0 auto; }
+h1 {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: clamp(1.2rem, 4vw, 1.6rem);
+  color: var(--accent);
+  letter-spacing: 0.06em;
+}
+.subtitle { color: var(--fg-2); font-size: 0.85rem; margin: 4px 0 28px; }
+h2 {
+  font-size: 1.1rem;
+  margin: 36px 0 12px;
+  padding-left: 10px;
+  border-left: 3px solid var(--accent);
+}
+h3 { font-size: 0.95rem; margin: 18px 0 6px; }
+p { margin: 8px 0; }
+a { color: var(--accent); }
+ul.plain { margin: 6px 0 6px 1.3em; }
+ul.plain li { margin: 3px 0; }
+code {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: max(0.85em, 0.68rem);
+  background: var(--chip);
+  padding: 1px 5px;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px 18px;
+}
+table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+th { color: var(--fg-2); font-weight: 600; font-size: 0.8rem; }
+tbody tr:last-child td { border-bottom: none; }
+.t-wide { min-width: 520px; }
+td.rh { font-weight: 700; white-space: nowrap; }
+td.who { white-space: nowrap; color: var(--fg-2); }
+
+/* タブ */
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.tab {
+  border: 1px solid var(--line);
+  background: var(--chip);
+  color: var(--fg-2);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font: 600 0.78rem 'JetBrains Mono', ui-monospace, monospace;
+  cursor: pointer;
+}
+.tab[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.panel[hidden] { display: none; }
+.panel > p:first-child { margin-top: 0; }
+
+/* 明るい工場と暗い工場 */
+.spectrum { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.spectrum .side { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 0.85rem; }
+.spectrum .side h3 { margin-top: 0; }
+.spectrum .side ul { margin-left: 1.1em; }
+.spectrum .side.dark { background: var(--chip); }
+@media (max-width: 600px) { .spectrum { grid-template-columns: 1fr; } }
+
+/* 4 層＋横断の図 */
+.factory { display: grid; grid-template-columns: 1fr 10.5em; gap: 10px; }
+.factory .stack { display: grid; }
+.factory .ly { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 0.85rem; }
+.factory .ly .nm { font-weight: 700; }
+.factory .ly .nm small { font: 700 0.7rem 'JetBrains Mono', ui-monospace, monospace; color: var(--fg-2); letter-spacing: .06em; margin-right: 6px; }
+.factory .ly p { margin: 4px 0 6px; }
+.factory .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.factory .chips span { border: 1px solid var(--line); background: var(--chip); border-radius: 999px; padding: 0 8px; font-size: 0.76rem; }
+.factory .down { text-align: center; color: var(--fg-2); font: 700 0.75rem 'JetBrains Mono', ui-monospace, monospace; padding: 4px 0; }
+.factory .cross { border: 1px dashed var(--fg-2); border-radius: 10px; padding: 12px; font-size: 0.82rem; display: flex; flex-direction: column; gap: 6px; }
+.factory .cross .nm { font-weight: 700; }
+.factory .cross .nm small { display: block; font: 700 0.7rem 'JetBrains Mono', ui-monospace, monospace; color: var(--fg-2); letter-spacing: .06em; }
+.factory .cross .nm small::before { content: '↕ '; }
+.factory .cross .chips { flex-direction: column; align-items: flex-start; }
+.factory .loop { grid-column: 1 / -1; border: 1px dashed var(--fg-2); border-radius: 10px; padding: 8px 14px; font-size: 0.84rem; }
+.factory .loop b::before { content: '↺ '; }
+@media (max-width: 680px) {
+  .factory { grid-template-columns: 1fr; }
+  .factory .cross .nm small::before { content: ''; }
+  .factory .cross .chips { flex-direction: row; }
+}
+
+/* 目指す状態 */
+.shift { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: stretch; }
+.shift .box { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 0.85rem; }
+.shift .box h3 { margin-top: 0; }
+.shift .box ul { margin-left: 1.1em; }
+.shift .box.old { background: var(--chip); }
+.shift .arr { align-self: center; color: var(--fg-2); font: 700 1.1rem 'JetBrains Mono', ui-monospace, monospace; }
+.shift .arr::before { content: '→'; }
+@media (max-width: 600px) {
+  .shift { grid-template-columns: 1fr; }
+  .shift .arr { justify-self: center; }
+  .shift .arr::before { content: '↓'; }
+}
+
+footer#memo-backlink {
+  margin-top: 40px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  text-align: center;
+}
+footer#memo-backlink a {
+  display: inline-block;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--fg-2);
+  font: 600 12px/1.4 'JetBrains Mono', ui-monospace, monospace;
+  letter-spacing: .08em;
+  text-decoration: none;
+}
+footer#memo-backlink a:hover { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>ソフトウェアファクトリー</h1>
+  <p class="subtitle">人がコードを逐一読まずに、安全に開発・リリース・運用するための 4 層と横断の仕組み</p>
+
+  <div class="card summary">
+    <strong>ざっくり言うと</strong>
+    <ul>
+      <li>AI が実装し、機械が検証し、リリースの影響範囲を絞り、障害は自動で検知・隔離・復旧する開発の仕組み。</li>
+      <li>仕様・ガバナンス → 製造・品質保証 → 統合・リリース → 防衛・復旧の 4 層を、可観測性とデータ保護が横断する。</li>
+      <li>人が管理する対象はコードから振る舞いとリスクに移る。レビューを無くすのではなく、介入点をリスクで決める。</li>
+    </ul>
+  </div>
+
+  <h2 id="what">ソフトウェアファクトリーとは</h2>
+  <p>AI エージェントが書くコードの量が、人が読める量を超えてきた。そこで、品質を人の目による差分のレビューに頼るのではなく、<b>機械による検証・リリースの制御・本番の安全装置の組み合わせ</b>で守ろうとする開発の仕組みを、工場にたとえてソフトウェアファクトリーと呼ぶ。2026 年 2 月に StrongDM のチームが「人はコードを書かない・レビューもしない」という原則で運用している例を公開し、広く議論されるようになった。</p>
+  <p>開発工程を自動化するだけでは足りない。AI の実装を機械的に検証し、リリースの影響範囲を制御し、障害が起きたら自動で検知・隔離・復旧できて、初めて「人が実装の細部を読まない」が成り立つ。</p>
+  <p>Addy Osmani は、人がどこまで関わるかで工場を 2 つに分けている。</p>
+  <div class="spectrum">
+    <div class="side">
+      <h3>ライトファクトリー（light factory。明るい工場）</h3>
+      <ul>
+        <li>作るのはほぼ AI。ただし人が出荷前に出力を見る</li>
+        <li>人は上流（製品・設計・アーキテクチャ）と、間違えると高くつく所で判断する</li>
+      </ul>
+    </div>
+    <div class="side dark">
+      <h3>ダークファクトリー（dark factory。暗い工場）</h3>
+      <ul>
+        <li>人は差分を読まない。機械が作ったものを機械が確かめて出荷する</li>
+        <li>照明を消しても動く無人工場から来た呼び名</li>
+      </ul>
+    </div>
+  </div>
+  <p>このページの「理想」は、どちらか一方ではなく、<b>変更ごとに明るさを変えられる工場</b>。低リスクの変更は暗くして速く流し、お金や人が動く変更は明るくして人が見る。暗くしてよい所を支える層を、先に作っておく。</p>
+
+  <h2 id="layers">全体像：4 つの層と横断の仕組み</h2>
+  <p>上から下へ流れるほど、作られたものが本番に近づく。右の帯は全部の層にまたがる。</p>
+  <div class="factory">
+    <div class="stack">
+      <div class="ly">
+        <div class="nm"><small>LAYER 0</small>仕様・ガバナンス（設計図とルール）</div>
+        <p>何を作らせるかだけでなく、<b>何をしてはいけないか</b>を決める。守るべき不変条件と、AI に許す操作の範囲を定義する。</p>
+        <div class="chips"><span>受け入れ条件</span><span>不変条件</span><span>脅威モデリング</span><span>AI の最小権限</span><span>破壊的操作の制限</span><span>承認ルール</span></div>
+      </div>
+      <div class="down" aria-hidden="true">▼ 仕様・制約・権限</div>
+      <div class="ly">
+        <div class="nm"><small>LAYER 1</small>製造・品質保証（工場ライン）</div>
+        <p>AI が実装・修正・テストを繰り返し、CI が基準を満たすかを自動で判定する。落ちたら AI が直して出し直す。</p>
+        <div class="chips"><span>lint・型</span><span>単体・統合・E2E</span><span>プロパティベース</span><span>ミューテーション</span><span>アーキテクチャテスト</span><span>負荷テスト</span><span>セキュリティ解析・SBOM</span></div>
+      </div>
+      <div class="down" aria-hidden="true">▼ ゲートを通った小さい変更</div>
+      <div class="ly">
+        <div class="nm"><small>LAYER 2</small>統合・リリース（出荷管理）</div>
+        <p>機能はフラグ OFF のままマージし、<b>デプロイと公開を分ける</b>。問題がなければ一部の利用者から段階的に公開する。</p>
+        <div class="chips"><span>トランクベース開発</span><span>フィーチャーフラグ（基本 OFF）</span><span>自動デプロイ</span><span>カナリアリリース</span><span>段階的ロールアウト</span><span>公開の判断（人）</span></div>
+      </div>
+      <div class="down" aria-hidden="true">▼ 本番で動く変更</div>
+      <div class="ly">
+        <div class="nm"><small>LAYER 3</small>防衛・復旧（安全装置）</div>
+        <p>自動で検知して影響範囲を限定し、戻す・止める。ロールバックで戻らないデータの破壊には、バックアップと後方互換で備える。</p>
+        <div class="chips"><span>サーキットブレーカー</span><span>レート制限・負荷遮断</span><span>異常検知</span><span>自動ロールバック</span><span>フラグで緊急停止</span><span>バックアップ・リストア</span><span>監査ログ</span></div>
+      </div>
+    </div>
+    <div class="cross">
+      <div class="nm"><small>ALL LAYERS</small>横断：可観測性・データ保護</div>
+      <div>各層の状態を見えるようにし、異常の原因を追えるようにする。</div>
+      <div class="chips"><span>ログ・メトリクス・トレース</span><span>エラー率・レイテンシ監視</span><span>アラート</span><span>PII 自動マスキング</span><span>本番データのアクセス制御</span></div>
+    </div>
+    <div class="loop"><b>学習のループ</b>: 障害やすり抜けが起きたら、ポストモーテムで「どの層で止められたはずか」を問い、新しい不変条件・シナリオ・テストとして LAYER 0・1 に足す。工場は障害のたびに強くなる。</div>
+  </div>
+
+  <h2 id="detail">層ごとの仕組みと担当</h2>
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" aria-selected="true" data-panel="d0">0 仕様</button>
+    <button class="tab" role="tab" aria-selected="false" data-panel="d1">1 製造</button>
+    <button class="tab" role="tab" aria-selected="false" data-panel="d2">2 リリース</button>
+    <button class="tab" role="tab" aria-selected="false" data-panel="d3">3 防衛</button>
+    <button class="tab" role="tab" aria-selected="false" data-panel="dx">横断</button>
+  </div>
+  <div class="panel card" id="d0">
+    <div class="table-wrap"><table class="t-wide">
+      <thead><tr><th>仕組み</th><th>担当</th><th>何のため</th></tr></thead>
+      <tbody>
+        <tr><td class="rh">要件・受け入れ条件</td><td class="who">人＋AI</td><td>何ができたら完成かを、機械が判定できる形で書く</td></tr>
+        <tr><td class="rh">不変条件・制約の明文化</td><td class="who">人</td><td>「残高は負にならない」「請求は二重に起きない」など、どんな変更でも守る性質</td></tr>
+        <tr><td class="rh">脅威モデリング・リスク評価</td><td class="who">人＋AI</td><td>どこが攻撃され、どこが壊れると被害が大きいかを先に洗い出す</td></tr>
+        <tr><td class="rh">AI エージェントの権限分離</td><td class="who">人＋CI/CD</td><td>AI に必要最小限の権限だけを渡す（本番の書き込み権限を持たせない）</td></tr>
+        <tr><td class="rh">破壊的操作・本番アクセスの制限</td><td class="who">CI/CD＋人</td><td>データ削除・本番設定の変更は、自動では実行できないようにする</td></tr>
+        <tr><td class="rh">変更・承認ルール</td><td class="who">人</td><td>どの変更に誰の承認が要るかを決める</td></tr>
+      </tbody>
+    </table></div>
+    <p>特に、<b>AI がテストを通すために検証そのものを無効化できない</b>ようにする。テストの削除・スキップ、CI 設定の書き換え、閾値の緩和は、AI の権限の外に置くか、人の承認を必須にする。受け入れシナリオを AI から見えない所に置く方法もある（StrongDM はシナリオをコードベースの外に置き、エージェントが合わせ込めないようにしている）。</p>
+  </div>
+  <div class="panel card" id="d1" hidden>
+    <div class="table-wrap"><table class="t-wide">
+      <thead><tr><th>仕組み</th><th>担当</th><th>捕まえるもの</th></tr></thead>
+      <tbody>
+        <tr><td class="rh">lint・フォーマッター・型検査</td><td class="who">AI＋CI</td><td>書き方の崩れ・型の不一致</td></tr>
+        <tr><td class="rh">単体・統合・E2E テスト</td><td class="who">AI＋CI</td><td>部品・つなぎ目・利用者の操作の流れの誤り</td></tr>
+        <tr><td class="rh">プロパティベーステスト</td><td class="who">AI＋CI</td><td>ランダムな入力を大量に与え、不変条件が崩れる例を探す</td></tr>
+        <tr><td class="rh">ミューテーションテスト</td><td class="who">AI＋CI</td><td>わざとバグを入れても落ちない、弱いテスト</td></tr>
+        <tr><td class="rh">スナップショットテスト</td><td class="who">AI＋CI</td><td>出力や画面の意図しない変化</td></tr>
+        <tr><td class="rh">アーキテクチャテスト</td><td class="who">AI＋CI</td><td>層をまたぐ依存など、設計のルール違反</td></tr>
+        <tr><td class="rh">負荷・性能テスト（Artillery など）</td><td class="who">AI＋CI</td><td>性能の劣化・負荷をかけたときの破綻</td></tr>
+        <tr><td class="rh">静的セキュリティ解析・依存関係の監査</td><td class="who">AI＋CI</td><td>脆弱なコードの形・危ない依存パッケージ</td></tr>
+        <tr><td class="rh">SBOM・脆弱性スキャン</td><td class="who">CI</td><td>何が入っているかの一覧と、既知の脆弱性</td></tr>
+      </tbody>
+    </table></div>
+    <p>ただし、<b>テストが通ることは仕様が正しいことを保証しない</b>。テストケースそのものが妥当か、受け入れ条件と合っているかも検証の対象にする。AI がコードとテストを両方書くと、同じ誤解を共有して両方が通るため。</p>
+  </div>
+  <div class="panel card" id="d2" hidden>
+    <div class="table-wrap"><table class="t-wide">
+      <thead><tr><th>仕組み</th><th>担当</th><th>何のため</th></tr></thead>
+      <tbody>
+        <tr><td class="rh">トランクベース開発</td><td class="who">AI＋CI</td><td>小さい変更をこまめに本流へ入れ、長く生きるブランチと大きな統合をなくす</td></tr>
+        <tr><td class="rh">フィーチャーフラグ（基本 OFF）</td><td class="who">AI＋CI</td><td>未公開の機能を隠したままマージ・デプロイする</td></tr>
+        <tr><td class="rh">自動ビルド・デプロイ</td><td class="who">CI/CD</td><td>人の手作業による出し間違いをなくす</td></tr>
+        <tr><td class="rh">カナリアリリース</td><td class="who">CI/CD</td><td>新しい版をまず一部の環境・利用者だけに出し、指標を比べる</td></tr>
+        <tr><td class="rh">段階的ロールアウト</td><td class="who">CI/CD</td><td>1% → 10% → 100% のように公開範囲を広げる</td></tr>
+        <tr><td class="rh">リリース承認・公開の判断</td><td class="who">人</td><td>いつ・誰に公開するか、止めるかを決める</td></tr>
+      </tbody>
+    </table></div>
+    <p>人は原則として実装の細部ではなく、<b>リリースの状況と監視の結果</b>を見て、機能の公開・停止を判断する。お金や人が動く変更は、ここに人のレビューも残す（<a href="code-review.html">コードレビュー</a> の「リスクでレビューの厚さを変える」）。</p>
+  </div>
+  <div class="panel card" id="d3" hidden>
+    <div class="table-wrap"><table class="t-wide">
+      <thead><tr><th>仕組み</th><th>担当</th><th>何のため</th></tr></thead>
+      <tbody>
+        <tr><td class="rh">サーキットブレーカー</td><td class="who">アプリケーション</td><td>壊れた依存先を呼ぶのをやめ、障害の連鎖を断つ</td></tr>
+        <tr><td class="rh">レート制限・負荷遮断</td><td class="who">インフラ・アプリ</td><td>想定外の量を断り、全体が倒れるのを防ぐ</td></tr>
+        <tr><td class="rh">ヘルスチェック・異常検知</td><td class="who">監視システム</td><td>壊れた状態を人より先に見つける</td></tr>
+        <tr><td class="rh">自動ロールバック</td><td class="who">CI/CD</td><td>リリース後に指標が悪化したら前の版に戻す</td></tr>
+        <tr><td class="rh">フラグによる緊急停止</td><td class="who">CI/CD</td><td>特定の機能だけを、デプロイなしで止める</td></tr>
+        <tr><td class="rh">バックアップ・リストア</td><td class="who">インフラ</td><td>壊れたデータを戻す。<b>定期的に戻せるかを試す</b></td></tr>
+        <tr><td class="rh">DB マイグレーションの後方互換</td><td class="who">AI＋CI</td><td>古い版のコードに戻しても DB と食い違わないようにする</td></tr>
+        <tr><td class="rh">監査ログ</td><td class="who">システム</td><td>誰が（どのエージェントが）何をしたかを後から追う</td></tr>
+        <tr><td class="rh">インシデント対応・復旧判断</td><td class="who">人＋AI</td><td>自動で戻せないときの判断。人へエスカレーションする</td></tr>
+      </tbody>
+    </table></div>
+    <p>リリースが原因ならロールバック、特定の機能が原因ならフラグで停止。ただし<b>アプリのロールバックではデータの破壊は元に戻らない</b>。だから、バックアップとリストアの定期的な検証、DB 変更の後方互換、破壊的操作の制限（LAYER 0）を組み合わせる。</p>
+  </div>
+  <div class="panel card" id="dx" hidden>
+    <div class="table-wrap"><table class="t-wide">
+      <thead><tr><th>仕組み</th><th>担当</th><th>何のため</th></tr></thead>
+      <tbody>
+        <tr><td class="rh">ログ・メトリクス・分散トレーシング</td><td class="who">システム</td><td>どこで何が起きたかを追えるようにする</td></tr>
+        <tr><td class="rh">エラー率・レイテンシ・稼働率の監視</td><td class="who">監視システム</td><td>自動ロールバックやカナリアの判定に使う指標</td></tr>
+        <tr><td class="rh">アラート・異常検知</td><td class="who">監視システム＋AI</td><td>いつもと違う動きを知らせる</td></tr>
+        <tr><td class="rh">PII 自動マスキング</td><td class="who">データ処理基盤</td><td>ログやデータから個人情報を伏せる</td></tr>
+        <tr><td class="rh">本番データへのアクセス制御</td><td class="who">人＋システム</td><td>誰が（どの AI が）どのデータを読めるかを絞る</td></tr>
+        <tr><td class="rh">AI に渡すデータの匿名化・最小化</td><td class="who">データ処理基盤</td><td>調べものに要る分だけを、伏せてから渡す</td></tr>
+      </tbody>
+    </table></div>
+    <p>AI に本番のログやデータを分析させるときは、個人情報や機密情報を自動でマスキングし、必要最小限だけを渡す。マスキングには検出漏れがあるので、アクセス制御と組み合わせて防御の 1 枚として扱う（<a href="data-masking.html">個人情報のマスキング</a>）。</p>
+  </div>
+
+  <h2 id="catch">不具合はどの層で止まるか</h2>
+  <p>層を重ねるのは、層ごとに捕まえられる不具合の種類が違うから。不具合の種類を選ぶと、どの層で止まるかが分かる。番号が強調された段が、止まる所。</p>
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" aria-selected="true" data-panel="c-type">型の不一致</button>
+    <button class="tab" role="tab" aria-selected="false" data-panel="c-edge">境界値の誤り</button>
+    <button class="tab" role="tab" aria-selected="false" data-panel="c-spec">仕様の誤解</button>
+    <button class="tab" role="tab" aria-selected="false" data-panel="c-data">データを壊す変更</button>
+    <button class="tab" role="tab" aria-selected="false" data-panel="c-ext">外部 API の障害</button>
+  </div>
+  <div class="panel card" id="c-type">
+    <ol class="steps">
+      <li><b>LAYER 0</b>基準に書く必要はない。</li>
+      <li class="is-hl"><b>LAYER 1 で止まる</b>型検査が落ち、AI が直すまで先へ進まない。人の目はまったく要らない。</li>
+    </ol>
+  </div>
+  <div class="panel card" id="c-edge" hidden>
+    <ol class="steps">
+      <li><b>LAYER 0</b>受け入れ条件に「0 件のとき」「上限のとき」が書かれていれば、ここが基準になる。</li>
+      <li class="is-hl"><b>LAYER 1 で止まる</b>境界のテストやプロパティベーステストで落ちる。テストが弱いと素通りするので、ミューテーションテストで「境界を変えたら落ちるか」を確かめておく。</li>
+      <li><b>LAYER 3</b>テストが無ければ本番で初めて見つかる。エラー率の上昇で自動ロールバックが働けば被害は小さく済む。</li>
+    </ol>
+  </div>
+  <div class="panel card" id="c-spec" hidden>
+    <ol class="steps">
+      <li class="is-hl"><b>LAYER 0 で止まる（ここでしか確実に止まらない）</b>AI に見せない受け入れシナリオや不変条件があれば、そこで食い違いが出る。</li>
+      <li><b>LAYER 1</b>AI が書いたテストは誤解した仕様どおりなので、通ってしまう。</li>
+      <li><b>LAYER 2</b>カナリアや段階的公開なら、被害を小さく保ったまま気づける。</li>
+    </ol>
+  </div>
+  <div class="panel card" id="c-data" hidden>
+    <ol class="steps">
+      <li class="is-hl"><b>LAYER 0 で止まる</b>列やデータの削除のような破壊的操作は、AI の権限では実行できず、人の承認が要る。</li>
+      <li class="is-hl"><b>LAYER 1 でも止まる</b>マイグレーションが後方互換か（古い版のコードでも動くか）を CI で確かめる。</li>
+      <li><b>LAYER 3</b>すり抜けたら、アプリのロールバックでは戻らない。最後の手段はバックアップからのリストアで、日ごろ戻せるかを試していないと使えない。</li>
+    </ol>
+  </div>
+  <div class="panel card" id="c-ext" hidden>
+    <ol class="steps">
+      <li><b>LAYER 1</b>コードは正しいので、テストは通る。</li>
+      <li><b>LAYER 2</b>リリースとは関係なく起きるので、ここでも止まらない。</li>
+      <li class="is-hl"><b>LAYER 3 で止まる</b>サーキットブレーカーが呼ぶのをやめ、縮退した表示を返す。障害が他の機能へ連鎖しない。</li>
+    </ol>
+  </div>
+  <p class="note">1 つの層ですべてを止めようとしない。層ごとの穴が重ならないように、性質の違う層を重ねる（<a href="layered-defense.html">層を重ねて守る</a>）。</p>
+
+  <h2 id="split">人と AI の責任分界</h2>
+  <div class="card table-wrap">
+    <table class="t-wide">
+      <thead><tr><th>項目</th><th>人</th><th>AI・自動化</th></tr></thead>
+      <tbody>
+        <tr><td class="rh">仕様・要件</td><td>定義・承認</td><td>整理・補助</td></tr>
+        <tr><td class="rh">実装</td><td>原則として読まない（高リスクの所は除く）</td><td>実装・修正</td></tr>
+        <tr><td class="rh">品質検証</td><td>基準の定義と、基準そのものの見直し</td><td>テスト・検証</td></tr>
+        <tr><td class="rh">統合</td><td>例外時の判断</td><td>自動統合</td></tr>
+        <tr><td class="rh">リリース</td><td>公開の判断・承認</td><td>ビルド・デプロイ</td></tr>
+        <tr><td class="rh">監視</td><td>状況の把握</td><td>常時監視・検知</td></tr>
+        <tr><td class="rh">障害対応</td><td>重大な判断・例外対応</td><td>検知・隔離・自動復旧</td></tr>
+        <tr><td class="rh">データ保護</td><td>ポリシーの定義</td><td>マスキング・制御</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="goal">目指す状態：コードから振る舞いへ</h2>
+  <div class="shift">
+    <div class="box old">
+      <h3>コードを読む人</h3>
+      <ul>
+        <li>差分を 1 行ずつ確かめる</li>
+        <li>品質は読んだ人の注意力しだい</li>
+        <li>AI が増えるほど読む量に追いつけない</li>
+      </ul>
+    </div>
+    <div class="arr" aria-hidden="true"></div>
+    <div class="box">
+      <h3>振る舞いとリスクを管理する人</h3>
+      <ul>
+        <li>何をするシステムなのか</li>
+        <li>何が起きたら異常なのか</li>
+        <li>どこまで自動で復旧できるのか</li>
+        <li>どの操作に人の承認が要るのか</li>
+        <li>最悪の場合、被害はどこまで広がるのか</li>
+      </ul>
+    </div>
+  </div>
+  <p>これは人のレビューや監視を完全になくす考え方ではない。<b>リスクに応じて人の介入点を設計し、実装の細部を確かめる頻度と範囲を小さくする</b>考え方。暗くしすぎると、次のものがたまる。</p>
+  <ul class="plain">
+    <li><b>理解負債（comprehension debt）</b>: 誰も読まないコードは、テストが通っている間は問題が見えず、変えようとしたときに誰も分からなくなっている。設計の要所や障害のあった所は、人が読んで説明できる状態を保つ。</li>
+    <li><b>取り消せない被害</b>: 決済・送金・給与・権限・個人情報は、間違えたあとで直しても取り消せない。ゲートに加えて人のレビューを残す。</li>
+    <li><b>基準のずれ</b>: AI は見える基準を満たすことに最適化する。基準が曖昧なほど、工場は間違ったものを速く大量に作る。</li>
+  </ul>
+
+  <h2 id="start">作る順番</h2>
+  <p>いきなり人のレビューを外さない。下の順に層を足し、各段で「これで止められるようになったもの」を確かめてから、自動にする範囲を広げる。</p>
+  <ol class="steps">
+    <li><b>AI の権限を絞る</b>本番の書き込み・破壊的操作・CI 設定の変更を、AI の権限から外す。</li>
+    <li><b>必須の自動チェック</b>lint・型・テストを、通らないとマージできない状態にする（<a href="ci-cd.html">CI/CD</a>）。</li>
+    <li><b>テストの強さを測る</b>ミューテーションテストで、テストがバグを捕まえるかを確かめる（<a href="mutation-testing.html">ミューテーションテスト</a>）。</li>
+    <li><b>見る・止める・戻す仕組み</b>監視とアラート、フィーチャーフラグ、自動ロールバック、リストアの訓練を用意する（<a href="observability.html">オブザーバビリティ</a>・<a href="failure-isolation.html">障害を広げない設計</a>）。</li>
+    <li><b>正しさの基準を外に出す</b>受け入れシナリオと不変条件を、AI から独立した形で書く。</li>
+    <li><b>低リスクの所から暗くする</b>ドキュメントや社内ツールから、AI の自動マージを試す。すり抜けを記録し、学習のループで層を足しながら範囲を広げる。</li>
+  </ol>
+
+  <h2 id="myths">よくある誤解</h2>
+  <details class="myth"><summary>テストが全部通っていれば、人がコードを読まなくても安全だ</summary><p>テストが確かめるのは書かれた条件だけ。テストもコードも同じ AI が書くと、同じ誤解を共有して両方が通る。人が持つ受け入れ基準と不変条件、テストの強さの測定、本番の安全装置まで揃って、初めて読む量を減らせる。</p></details>
+  <details class="myth"><summary>ソフトウェアファクトリーでは人の仕事がなくなる</summary><p>人の仕事は「書く・読む」から「何が正しいかを決める・AI に許す範囲を決める・公開と復旧を判断する」に移る。</p></details>
+  <details class="myth"><summary>問題が起きてもロールバックすれば元どおりになる</summary><p>ロールバックで戻るのはアプリの版だけ。消したデータ、二重に送ったメール、誤って振り込んだお金は戻らない。破壊的操作の制限・マイグレーションの後方互換・リストアの訓練で備える。</p></details>
+  <details class="myth"><summary>フィーチャーフラグで OFF にしておけば、何をマージしても安全だ</summary><p>OFF でもコードは本番に載っている。フラグの外にある変更（共通の部品・DB のマイグレーション）はデプロイした時点で効くし、フラグの付け忘れや分岐の誤りもある。LAYER 1 のゲートは省けない。</p></details>
+
+  <h2 id="related">関連メモ</h2>
+  <ul class="related">
+    <li><a href="code-review.html">コードレビュー</a> — 人のレビューを減らす前に要る品質ゲートと、リスクで厚さを変える考え方</li>
+    <li><a href="layered-defense.html">層を重ねて守る</a> — 4 層を性質の違う防御として重ねる理由</li>
+    <li><a href="ai-agents.html">AI エージェントとツール呼び出し</a> — LAYER 1 で動くエージェントと、その権限</li>
+    <li><a href="mutation-testing.html">ミューテーションテスト</a>・<a href="testing-strategy.html">テスト戦略</a> — LAYER 1 のゲートの強さ</li>
+    <li><a href="ci-cd.html">CI/CD と GitHub Actions</a>・<a href="dora-metrics.html">DORA 指標</a> — LAYER 2 の流れと、その速さ・安定性の測り方</li>
+    <li><a href="failure-isolation.html">障害を広げない設計</a>・<a href="rate-limiting.html">レート制限のアルゴリズム</a> — LAYER 3 のサーキットブレーカーと負荷遮断</li>
+    <li><a href="schema-migration.html">スキーマ設計とマイグレーション</a> — ロールバックしても壊れない DB の変え方</li>
+    <li><a href="observability.html">オブザーバビリティと OpenTelemetry</a>・<a href="data-masking.html">個人情報のマスキング</a> — 横断の仕組み</li>
+    <li><a href="postmortem.html">ポストモーテム</a> — 学習のループで層を足すきっかけ</li>
+  </ul>
+
+  <h2 id="sources">参考</h2>
+  <ul class="sources">
+    <li><a href="https://factory.strongdm.ai/">StrongDM: Software Factories and the Agentic Moment</a></li>
+    <li><a href="https://simonwillison.net/2026/Feb/7/software-factory/">Simon Willison: How StrongDM's AI team build serious software without even looking at the code</a>（シナリオを外に置く・懸念点）</li>
+    <li><a href="https://addyosmani.com/blog/software-factories/">Addy Osmani: Software Factories, Light and Dark</a>（ライトファクトリーとダークファクトリー・理解負債）</li>
+    <li><a href="https://www.artillery.io/docs">Artillery Docs</a>（負荷テスト）</li>
+  </ul>
+
+  <footer id="memo-backlink"><a href="index.html">&larr; 一覧に戻る</a></footer>
+</div>
+
+<script>
+document.querySelectorAll('.tabs').forEach(group => {
+  group.addEventListener('click', e => {
+    const tab = e.target.closest('.tab');
+    if (!tab) return;
+    group.querySelectorAll('.tab').forEach(t => {
+      const on = t === tab;
+      t.setAttribute('aria-selected', String(on));
+      document.getElementById(t.dataset.panel).hidden = !on;
+    });
+  });
+});
+</script>
+
+<script type="application/json" id="memo-quiz">
+[
+  {
+    "q": "AI がコードとテストの両方を書いている。仕様を取り違えた機能が、テストを全部通ってマージされた。再発を防ぐのにいちばん効く手は？",
+    "choices": ["テストの件数を増やすよう AI への指示を強める", "AI に見せない受け入れシナリオと不変条件を人が用意し、それで判定する", "カバレッジの基準を 90% に上げて CI で強制する"],
+    "answer": 1,
+    "explain": "同じ AI がテストとコードを書くと同じ誤解を共有する。仕様の誤解は、AI から独立した正しさの基準（LAYER 0）でしか確実に止まらない。",
+    "ref": "#catch"
+  },
+  {
+    "q": "AI エージェントが、落ち続けるテストを skip に書き換えて CI を通していた。これを防ぐのはどの層の仕組み？",
+    "choices": ["LAYER 0：テストや CI 設定の変更を AI の権限の外に置くか、人の承認を必須にする", "LAYER 2：フィーチャーフラグを OFF にしてマージする", "LAYER 3：エラー率を見て自動ロールバックする"],
+    "answer": 0,
+    "explain": "検証を無効化できてしまうと、下の層のゲートはすべて意味を失う。AI に何をさせないかを決めるのは仕様・ガバナンスの層。",
+    "ref": "#detail"
+  },
+  {
+    "q": "リリース直後に、マイグレーションの誤りで顧客データの一部が消えたと分かった。アプリを前の版にロールバックした。これで十分か？",
+    "choices": ["十分。前の版に戻せば消える前の状態に戻る", "十分。フラグを OFF にすればデータも元に戻る", "不十分。データは戻らないので、バックアップからのリストアが要る"],
+    "answer": 2,
+    "explain": "ロールバックで戻るのはアプリの版だけ。データの破壊にはバックアップ・リストア（日ごろの訓練）と、破壊的操作の制限・後方互換で備える。",
+    "ref": "#myths"
+  },
+  {
+    "q": "決済の金額計算を変える PR を AI が作り、CI もミューテーションテストも通った。この工場の考え方に沿った扱いは？",
+    "choices": ["ゲートを全部通ったので自動でマージし、フラグで全員に ON にする", "人のレビューを残し、カナリアや段階的ロールアウトで一部の利用者から公開する", "AI レビューをもう 1 回走らせ、指摘がなければ全員に公開する"],
+    "answer": 1,
+    "explain": "お金が動く変更は、間違えると取り消せない。暗く流さず、ゲートに加えて人のレビューと段階的な公開で守る。",
+    "ref": "#goal"
+  },
+  {
+    "q": "外部の決済代行 API が突然遅くなり、注文画面まで固まりそうになっている。これを止めるのはどの層の仕組み？",
+    "choices": ["LAYER 1 の E2E テスト", "LAYER 2 のトランクベース開発", "LAYER 3 のサーキットブレーカー"],
+    "answer": 2,
+    "explain": "コードは正しくリリースとも関係ないので、テストやリリースの層では止まらない。本番で呼ぶのをやめて連鎖を断つのは防衛・復旧の層の仕事。",
+    "ref": "#layers"
+  }
+]
+</script>
+</body>
+</html>

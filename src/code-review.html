@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>コードレビューの進め方</title>
+<meta name="description" content="コードレビューの目的、小さい PR、機械・AI・人の分担、AI が書いたコードの見方、レビューを減らす前に要る品質ゲート、コメントと待ち時間を図解。">
+<meta name="memo:tags" content="開発プロセス, 開発ツール">
+<meta name="memo:date" content="2026-11-29">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Noto+Sans+JP:wght@400;500;700&display=swap">
+<style>
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --fg: #1c2230;
+  --fg-2: #5a6376;
+  --line: #dde1e8;
+  --accent: #0077b6; /* 実際の色は memo.config.json の branding で決まり、memo:head が上書きする */
+  --chip: #eceff4;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0a0e14;
+    --surface: #111823;
+    --fg: #cdd9e5;
+    --fg-2: #7d8b9d;
+    --line: #1e2d3d;
+    --accent: #00d4ff;
+    --chip: #18222f;
+  }
+}
+/* 共通部品（ざっくり言うと・よくある誤解・番号付きの手順・表やリストの中のリンク）と
+   解説用の色（--c-ok・--c-ng・--c-warn・--c-hl）は assets/memo-parts.css にある（build・preview が読み込む）。
+   ここで書き直さない。ページ独自の色分けが要るときは、意味ごとの --c-名前 を :root に足し、凡例やラベルを付ける。
+   アクセント色（--accent）は h1・h2 の左線・段落のリンク・ボタンやタブの操作状態にだけ使う */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: 'Noto Sans JP', system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.7;
+  padding: 40px 16px 72px;
+}
+.wrap { max-width: 880px; margin: 0 auto; }
+h1 {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: clamp(1.2rem, 4vw, 1.6rem);
+  color: var(--accent);
+  letter-spacing: 0.06em;
+}
+.subtitle { color: var(--fg-2); font-size: 0.85rem; margin: 4px 0 28px; }
+h2 {
+  font-size: 1.1rem;
+  margin: 36px 0 12px;
+  padding-left: 10px;
+  border-left: 3px solid var(--accent);
+}
+h3 { font-size: 0.95rem; margin: 18px 0 6px; }
+p { margin: 8px 0; }
+a { color: var(--accent); }
+ul.plain { margin: 6px 0 6px 1.3em; }
+ul.plain li { margin: 3px 0; }
+code {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: max(0.85em, 0.68rem);
+  background: var(--chip);
+  padding: 1px 5px;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+pre {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.8rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  margin: 8px 0;
+}
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px 18px;
+}
+table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+th { color: var(--fg-2); font-weight: 600; font-size: 0.8rem; }
+tbody tr:last-child td { border-bottom: none; }
+.t-wide { min-width: 560px; }
+td.rh { font-weight: 600; white-space: nowrap; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 0.8rem; }
+
+/* タブ */
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.tab {
+  border: 1px solid var(--line);
+  background: var(--chip);
+  color: var(--fg-2);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font: 600 0.78rem 'JetBrains Mono', ui-monospace, monospace;
+  cursor: pointer;
+}
+.tab[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.panel[hidden] { display: none; }
+.panel ul { margin-left: 1.2em; font-size: 0.88rem; }
+.panel li { margin: 4px 0; }
+
+/* 目的の比較 */
+.goals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.goals .g { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 0.84rem; }
+.goals .g b { display: block; font-size: 0.88rem; margin-bottom: 2px; }
+@media (max-width: 720px) { .goals { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 420px) { .goals { grid-template-columns: 1fr; } }
+
+/* 大きい PR と小さい PR */
+.size { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.size .col { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 0.85rem; }
+.size .col h3 { margin-top: 0; }
+.prs { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 10px; align-items: flex-end; }
+.prs span { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); background: var(--chip); border-radius: 6px; font: 700 0.7rem 'JetBrains Mono', ui-monospace, monospace; color: var(--fg-2); }
+.prs .big { width: 100%; height: 64px; }
+.prs .sm { flex: 1 1 0; min-width: 52px; height: 32px; }
+.size ul { margin-left: 1.1em; }
+@media (max-width: 600px) { .size { grid-template-columns: 1fr; } }
+
+/* 観点の分担 */
+.layers { display: grid; gap: 8px; }
+.layers .ly { display: grid; grid-template-columns: 7.5em 1fr; gap: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; font-size: 0.85rem; }
+.layers .who { font: 700 0.8rem 'JetBrains Mono', ui-monospace, monospace; color: var(--fg-2); }
+.layers .who small { display: block; font: 400 0.72rem 'Noto Sans JP', system-ui, sans-serif; }
+.layers .ly:nth-child(1) { margin: 0 0; }
+.layers .ly:nth-child(2) { margin: 0 4%; }
+.layers .ly:nth-child(3) { margin: 0 8%; }
+@media (max-width: 600px) {
+  .layers .ly { grid-template-columns: 1fr; gap: 2px; }
+  .layers .ly:nth-child(n) { margin: 0; }
+}
+
+/* コメントの言い換え */
+.say { display: grid; gap: 8px; }
+.say .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.say .b, .say .g { border-radius: 8px; padding: 8px 10px; font-size: 0.84rem; background: var(--chip); border-left: 3px solid; }
+.say .b { border-left-color: var(--c-ng); }
+.say .g { border-left-color: var(--c-ok); }
+.say .lab { display: block; font: 700 0.7rem 'JetBrains Mono', ui-monospace, monospace; color: var(--fg-2); margin-bottom: 2px; }
+@media (max-width: 600px) { .say .row { grid-template-columns: 1fr; } }
+
+/* PR の一生（待ち時間） */
+.life { display: flex; height: 34px; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); margin: 10px 0 4px; }
+.life > div { flex: var(--u) 1 0; display: flex; align-items: center; justify-content: center; font: 700 0.7rem 'JetBrains Mono', ui-monospace, monospace; white-space: nowrap; overflow: hidden; }
+.life .work { background: var(--surface); color: var(--fg); }
+.life .wait { background: repeating-linear-gradient(135deg, var(--chip) 0 6px, transparent 6px 12px); color: var(--fg-2); }
+@media (max-width: 600px) {
+  .life { flex-direction: column; height: auto; }
+  .life > div { flex: none; height: calc(var(--u) * 22px); min-height: 26px; }
+}
+.life-cap { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.78rem; color: var(--fg-2); }
+.legend i.w { background: repeating-linear-gradient(135deg, var(--fg-2) 0 2px, transparent 2px 4px); }
+.legend i.k { background: var(--surface); border: 1px solid var(--fg-2); }
+
+.tiers { display: grid; gap: 8px; }
+.tiers .tr { display: grid; grid-template-columns: 9em 1fr 1fr; gap: 12px; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid; border-radius: 10px; padding: 10px 14px; font-size: 0.84rem; }
+.tiers .tr.lo { border-left-color: var(--c-ok); }
+.tiers .tr.mid { border-left-color: var(--c-warn); }
+.tiers .tr.hi { border-left-color: var(--c-ng); }
+.tiers .lv { font-weight: 700; }
+.tiers .lv small { display: block; font-weight: 400; color: var(--fg-2); font-size: 0.76rem; }
+.tiers .k { display: block; font: 700 0.7rem 'JetBrains Mono', ui-monospace, monospace; color: var(--fg-2); }
+@media (max-width: 680px) { .tiers .tr { grid-template-columns: 1fr; gap: 4px; } }
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.split .side { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 0.85rem; }
+.split .side h3 { margin-top: 0; }
+.split .side ul { margin-left: 1.1em; }
+.split .side li { margin: 4px 0; }
+@media (max-width: 600px) { .split { grid-template-columns: 1fr; } }
+
+footer#memo-backlink {
+  margin-top: 40px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  text-align: center;
+}
+footer#memo-backlink a {
+  display: inline-block;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--fg-2);
+  font: 600 12px/1.4 'JetBrains Mono', ui-monospace, monospace;
+  letter-spacing: .08em;
+  text-decoration: none;
+}
+footer#memo-backlink a:hover { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>コードレビュー</h1>
+  <p class="subtitle">小さい PR・観点の分担・AI との付き合い方・品質ゲート・伝わるコメント・待ち時間</p>
+
+  <div class="card summary">
+    <strong>ざっくり言うと</strong>
+    <ul>
+      <li>コードレビューはバグ探しだけでなく、知識の共有と設計のすり合わせの場でもある。</li>
+      <li>PR を小さく保ち、機械と AI に任せられる所は任せて、人は設計・意図・影響範囲を見る。</li>
+      <li>人のレビューを減らすなら品質ゲートを先に作る。お金や人が動く所には人のレビューを残す。</li>
+    </ul>
+  </div>
+
+  <h2 id="purpose">レビューは何のためか</h2>
+  <p>「バグを見つけるため」と思われがちだが、Microsoft の開発者を調べた研究（Bacchelli と Bird、2013 年）では、レビューする側の動機の 1 位は欠陥の発見だった一方で、実際のコメントで欠陥に関するものは期待より少なく、<b>知識の共有・チームが変更を知ること・別の解き方の提案</b>といった効果も大きかった。</p>
+  <div class="goals">
+    <div class="g"><b>欠陥を見つける</b>動かしただけでは気づかない条件・境目の誤り</div>
+    <div class="g"><b>知識を広げる</b>書いた人以外もそのコードを知っている状態にする</div>
+    <div class="g"><b>設計をそろえる</b>チームの書き方・層の分け方からずれていないか</div>
+    <div class="g"><b>別の案を出す</b>もっと簡単に書ける方法、既存の部品の再利用</div>
+  </div>
+  <p>Google のレビューの指針は、承認の基準を「<b>完璧かどうか</b>」ではなく「<b>コード全体の健全さを確実に良くするか</b>」に置いている。直したほうがよいが必須ではない点は、そう書いて承認してよい。完璧を求めて止めると、改善そのものが入らなくなる。</p>
+
+  <h2 id="small">PR を小さく保つ</h2>
+  <p>レビューの質と速さに最も効くのは PR の大きさ。大きい PR は読む人の集中が続かず、細部の指摘だけが集まって肝心の設計を見落としやすい。Cisco のチームを対象にした SmartBear 社の調査では、一度に見るのは 200〜400 行までがよく、400 行を超えると欠陥を見つける力が落ちた。</p>
+  <div class="size">
+    <div class="col">
+      <h3>1 本の大きい PR</h3>
+      <div class="prs"><span class="big">+1,200 行</span></div>
+      <ul>
+        <li>レビューを後回しにされ、待ちが長い</li>
+        <li>「LGTM」で流されるか、細部の指摘ばかりになる</li>
+        <li>問題が出たとき、どの変更が原因か切り分けにくい</li>
+      </ul>
+    </div>
+    <div class="col">
+      <h3>目的ごとの小さい PR</h3>
+      <div class="prs"><span class="sm">整理</span><span class="sm">型追加</span><span class="sm">機能</span><span class="sm">画面</span></div>
+      <ul>
+        <li>すき間の時間で読めるので、すぐ反応が返る</li>
+        <li>1 本の目的が 1 つなので、見る観点がはっきりする</li>
+        <li>戻すときも 1 本単位で戻せる</li>
+      </ul>
+    </div>
+  </div>
+  <h3>分け方</h3>
+  <ol class="steps">
+    <li><b>整理と変更を分ける</b>リネームやファイル移動など振る舞いを変えない整理を先に 1 本出し、機能の変更は次の PR にする。差分に「意味のある変更」だけが残る。</li>
+    <li><b>層ごとに積む</b>型やスキーマ → ロジック → 画面のように、下の層から順に出す。前の PR に積み重ねる（stacked PR）と、待たずに次を作れる。</li>
+    <li><b>未完成の機能は隠して入れる</b>フィーチャーフラグで無効にしたまま少しずつマージすると、長く生きるブランチを作らずに済む。</li>
+  </ol>
+
+  <h2 id="roles">書く側と見る側の仕事</h2>
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" aria-selected="true" data-panel="ro-author">PR を出す人</button>
+    <button class="tab" role="tab" aria-selected="false" data-panel="ro-reviewer">レビューする人</button>
+  </div>
+  <div class="panel card" id="ro-author">
+    <ul>
+      <li><b>説明に 3 つ書く</b>: 何を変えたか・なぜ変えたか（issue へのリンク）・どう確かめたか（テスト、画面のスクリーンショット）。</li>
+      <li><b>出す前に自分でレビューする</b>: 差分を PR の画面で読み直す。消し忘れのデバッグ出力や、関係ない整形の差分はここで落とす。</li>
+      <li><b>見てほしい所を書く</b>: 「エラー時の扱いに自信がない」など、迷った点を先に伝えると、レビュアーの時間をそこに使える。</li>
+      <li><b>途中で意見がほしいときはドラフトで</b>: GitHub のドラフト PR にすると、マージできない状態のまま方向性を相談できる。</li>
+      <li><b>AI に書かせた差分も自分で説明できる状態にしてから出す</b>: 説明できない差分をレビューに回すと、理解の作業をレビュアーに押しつけることになる。</li>
+    </ul>
+  </div>
+  <div class="panel card" id="ro-reviewer" hidden>
+    <ul>
+      <li><b>目的を先に読む</b>: PR の説明と issue で「何を達成したいか」を知ってから差分を見る。</li>
+      <li><b>大きいほうから見る</b>: そもそもこの変更は必要か・置き場所は合っているか（設計）を先に見て、命名や細部は後。設計に問題があれば細部の指摘は無駄になる。</li>
+      <li><b>差分の外も見る</b>: 変えた関数の呼び出し元、変えていないが影響を受けるテスト。読み方は <a href="code-reading.html">コードリーディング</a> の「レビューする」を参照。</li>
+      <li><b>良い所も書く</b>: 分かりやすい分け方や丁寧なテストは、そう伝える。何が良いかが共有されると、チームの書き方がそろう。</li>
+      <li><b>やりとりが 3 往復を超えたら話す</b>: コメントで決着しない議論は、短い通話や対面で決めて、結論を PR に書き残す。</li>
+    </ul>
+  </div>
+
+  <h2 id="layers">観点の分担：機械・AI・人</h2>
+  <p>人の注意は限られている。機械で決まることに人の時間を使うほど、人にしか見られない所が手薄になる。下ほど機械に任せ、人は上の段に集中する。</p>
+  <div class="layers">
+    <div class="ly"><div class="who">人<small>チームのレビュアー</small></div><div>この変更は要るか・設計と置き場所・仕様や意図に合っているか・影響範囲・読みやすさ・知識の共有</div></div>
+    <div class="ly"><div class="who">AI<small>AI レビュー</small></div><div>見落としやすい条件分岐・エラー処理の漏れ・よくある脆弱性のパターン・説明と差分の食い違い（指摘は人が取捨選択する）</div></div>
+    <div class="ly"><div class="who">機械<small>CI で必ず通す</small></div><div>フォーマット・lint・型チェック・テスト・依存パッケージやシークレットの検査</div></div>
+  </div>
+  <p class="note">書式の好みがレビューで繰り返し話題になるなら、それはフォーマッターや lint の設定に移すサイン。決めごとを機械に移すと、同じ指摘を毎回しなくてよくなる。CI の組み方は <a href="ci-cd.html">CI/CD と GitHub Actions</a> を参照。</p>
+
+  <h2 id="ai">AI とレビュー</h2>
+  <p>AI はレビューに 2 つの向きで関わる。<b>AI がレビューする</b>場合と、<b>AI が書いたコードを人がレビューする</b>場合。どちらも「AI の出力は下書きで、採用するかを決めるのは人」という点は同じ。</p>
+  <div class="split">
+    <div class="side">
+      <h3>AI がレビューする</h3>
+      <p><b>得意</b></p>
+      <ul>
+        <li>疲れずに全行を見る。null・空配列・例外の扱い漏れのような、人が流し読みで見落とすパターン</li>
+        <li>よくある脆弱性の形（SQL の文字列連結、入力チェック漏れ）</li>
+        <li>PR の説明と差分の食い違い、関係ない変更の混入</li>
+      </ul>
+      <p><b>苦手</b></p>
+      <ul>
+        <li>仕様や業務の意図に合っているか（そもそも要件を知らない）</li>
+        <li>この変更をチームとして入れるべきか、という判断</li>
+        <li>もっともらしいが的外れな指摘（誤検知）も混ざる</li>
+      </ul>
+      <p class="note">使い方: 人のレビューの<b>前</b>に走らせ、作成者が先に直す。指摘はそのまま受け入れず、作成者かレビュアーが取捨選択する。</p>
+    </div>
+    <div class="side">
+      <h3>AI が書いたコードをレビューする</h3>
+      <p><b>特に疑う所</b></p>
+      <ul>
+        <li><b>存在しない API・パッケージ</b>: もっともらしい名前の関数や、実在しないパッケージ名を書くことがある。実在しない名前を先に登録して待ち構える攻撃（slopsquatting）もある</li>
+        <li><b>実装に合わせて書かれたテスト</b>: コードとテストを同じ AI が書くと、同じ誤解を共有して両方が間違ったまま通る。テストが仕様から書かれているかを見る</li>
+        <li><b>頼んでいない変更</b>: 関係ない箇所の書き換え・整形・依存の追加が紛れ込みやすい</li>
+        <li><b>量</b>: 生成は速いので PR が大きくなりがち。小さく分ける規律がより大事になる</li>
+      </ul>
+      <p class="note">作成者は、AI が書いた差分も自分が書いたものとして説明できる状態にしてから出す（上の「PR を出す人」）。</p>
+    </div>
+  </div>
+
+  <h2 id="gate">品質ゲートなしにレビューを省かない</h2>
+  <p>AI が大量にコードを書くようになると、「人が全部読むのは無理だから、レビューをやめよう」という話が出てくる。人のレビューは<b>何枚も重ねた防御の 1 枚</b>なので、外すなら、その 1 枚が止めていたものを別の層で止められるようにしてからにする（<a href="layered-defense.html">層を重ねて守る</a>）。ゲートを作らずに外すと、間違いが本番まで素通りする。</p>
+  <h3>レビューの代わりになる品質ゲート</h3>
+  <ul class="plain">
+    <li><b>マージ前に必ず通る自動チェック</b>: lint・型・テストを、ブランチ保護（必須ステータスチェック）で「通らないとマージできない」状態にする。任意のチェックはゲートにならない。</li>
+    <li><b>テストの強さを測る</b>: テストが通るだけでなく、バグを入れたら落ちるかを確かめる（<a href="mutation-testing.html">ミューテーションテスト</a>）。AI がテストを書くなら特に。</li>
+    <li><b>設計のルールを機械で守る</b>: 層をまたぐ依存の禁止などをアーキテクチャテストにしておく。</li>
+    <li><b>出してからも守る</b>: フィーチャーフラグで少しずつ有効にし、異常を見たら止める・戻す仕組み。</li>
+  </ul>
+  <p>これらを組み合わせた全体像は <a href="software-factory.html">ソフトウェアファクトリー</a> にまとめた。</p>
+
+  <h3>リスクでレビューの厚さを変える</h3>
+  <p>ゲートが整っても、すべての変更を同じ扱いにはしない。間違えたときの被害の大きさで分ける。<b>お金や人が動くもの</b>は、ゲートに加えて人のレビューを残す。</p>
+  <div class="tiers">
+    <div class="tr lo"><div class="lv">低<small>戻せば済む</small></div><div><span class="k">例</span>ドキュメント・文言・社内ツールの見た目・テストの追加</div><div><span class="k">レビュー</span>品質ゲート＋ AI レビューで、人は目を通す程度か省く</div></div>
+    <div class="tr mid"><div class="lv">中<small>利用者に影響</small></div><div><span class="k">例</span>一般の機能追加・API の変更・性能に関わる変更</div><div><span class="k">レビュー</span>品質ゲート＋人 1 人のレビュー。フラグで段階的に出す</div></div>
+    <div class="tr hi"><div class="lv">高<small>お金・人が動く</small></div><div><span class="k">例</span>決済・送金・請求・在庫・配車・人事や給与・認証と権限・個人情報・医療や安全に関わる処理</div><div><span class="k">レビュー</span>品質ゲート＋担当領域を知る人のレビュー必須（CODEOWNERS で強制、必要なら 2 人承認）＋段階的リリースと戻し方の準備</div></div>
+  </div>
+  <div class="legend"><span><i style="background:var(--c-ok)"></i>低リスク</span><span><i style="background:var(--c-warn)"></i>中リスク</span><span><i style="background:var(--c-ng)"></i>高リスク</span></div>
+  <p>高リスクの所は、間違いが「直せば済む」では終わらない。二重に請求した・給与を誤って振り込んだ・権限のない人が個人情報を見た、は事後に直しても取り消せない。業界の基準がレビューを求めていることもある（例: カード情報を扱うシステムの基準 PCI DSS v4.0.1 は、独自開発のソフトウェアを本番に出す前にレビューして脆弱性を探し、直すことを求めている（要件 6.2.3））。</p>
+
+  <h2 id="comments">伝わるコメントの書き方</h2>
+  <p>文字だけのやりとりは、書いた人の意図より強く受け取られやすい。<b>コードについて書き、人について書かない</b>こと、そして<b>直さないとマージできない指摘か、任意の提案か</b>をはっきりさせることが大事。</p>
+  <div class="card">
+    <div class="say">
+      <div class="row">
+        <div class="b"><span class="lab">伝わりにくい</span>なんでこんな書き方したんですか？</div>
+        <div class="g"><span class="lab">伝わる</span>question: ここで毎回 DB を引いているのは、キャッシュだと古い値が問題になるからですか？</div>
+      </div>
+      <div class="row">
+        <div class="b"><span class="lab">伝わりにくい</span>これはダメです。</div>
+        <div class="g"><span class="lab">伝わる</span>issue (blocking): 金額が 0 円のとき割り算でエラーになります。0 円のテストを足して分岐してください。</div>
+      </div>
+      <div class="row">
+        <div class="b"><span class="lab">伝わりにくい</span>変数名わかりにくい。</div>
+        <div class="g"><span class="lab">伝わる</span>nitpick (non-blocking): <code>d</code> より <code>deadline</code> のほうが読みやすいかも。お任せします。</div>
+      </div>
+    </div>
+  </div>
+  <div class="legend"><span><i style="background:var(--c-ng)"></i>伝わりにくい書き方</span><span><i style="background:var(--c-ok)"></i>伝わる書き方</span></div>
+
+  <h3 id="labels">ラベルを先頭に付ける（Conventional Comments）</h3>
+  <p>コメントの頭に種類のラベルを付ける書き方が Conventional Comments として公開されている。読む側は、ラベルを見ただけで「対応が要るか」が分かる。Google の指針でも、任意の細かい指摘には <code>Nit:</code> を付けるよう勧めている。</p>
+  <div class="card table-wrap">
+    <table class="t-wide">
+      <thead><tr><th>ラベル</th><th>意味</th><th>対応</th></tr></thead>
+      <tbody>
+        <tr><td class="rh">praise</td><td>良い所を伝える</td><td>不要</td></tr>
+        <tr><td class="rh">nitpick</td><td>好みの範囲の細かい指摘</td><td>任意</td></tr>
+        <tr><td class="rh">suggestion</td><td>改善の提案。何をどう変えるかを書く</td><td>相談して決める</td></tr>
+        <tr><td class="rh">issue</td><td>問題の指摘。できれば直し方も添える</td><td>原則として直す</td></tr>
+        <tr><td class="rh">question</td><td>懸念はあるが、当たっているか確信がないときの質問</td><td>答える</td></tr>
+        <tr><td class="rh">thought</td><td>今すぐでなくてよい考え・アイデア</td><td>不要</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note">表は主なラベルの抜粋で、ほかに todo・chore・note などがある。ラベルの後に <code>(blocking)</code>・<code>(non-blocking)</code> などの補足を付けて、マージを止める指摘かどうかを明示できる。GitHub では、コメントに suggestion のコードブロックを書くと、作成者がボタン 1 つでその修正をコミットできる。</p>
+
+  <h2 id="wait">待ち時間を減らす</h2>
+  <p>PR がマージされるまでの時間の多くは、作業ではなく<b>待ち</b>でできている。下はよくある流れを図にした架空の例。</p>
+  <div class="life" role="img" aria-label="PR を出してからマージまでの時間の内訳の例。待ちの区間が作業の区間より長い">
+    <div class="work" style="--u:1">作成</div>
+    <div class="wait" style="--u:5">最初の反応待ち</div>
+    <div class="work" style="--u:1">指摘</div>
+    <div class="wait" style="--u:3">修正待ち</div>
+    <div class="work" style="--u:1">修正</div>
+    <div class="wait" style="--u:3">再レビュー待ち</div>
+    <div class="work" style="--u:1">承認</div>
+  </div>
+  <div class="legend"><span><i class="k"></i>作業している時間</span><span><i class="w"></i>誰も手を動かしていない待ち</span></div>
+  <p>待ちが長いと、作成者は別の作業に移り、戻ってきたときに思い出す時間がかかる。PR がたまって大きくなり、さらに後回しにされる悪循環にもなる。Google の指針は、レビューの依頼には遅くとも 1 営業日以内に反応することを求め、集中している作業を中断してまで即答しなくてよいとしている。</p>
+  <ul class="plain">
+    <li><b>最初の反応を早く</b>: 全部見られなくても「今日の午後に見ます」と返すだけで、作成者は予定を立てられる。</li>
+    <li><b>レビューの時間を決める</b>: 朝と昼休み明けなど、区切りのよい時間にまとめて見ると、集中を崩さずに待ちを短くできる。</li>
+    <li><b>レビュアーを名指しする</b>: 「誰か見て」は誰も見ない。担当を決める（GitHub の CODEOWNERS で自動で割り当てることもできる）。</li>
+    <li><b>新しく書くより、レビューを先に</b>: チームで抱える PR の数に上限を置くと、作りかけばかりが増えるのを防げる（<a href="kanban-ticket.html">カンバン</a> の WIP 制限と同じ考え方）。</li>
+  </ul>
+  <p class="note">コミットから本番までの時間は DORA 指標の「変更のリードタイム」に入る。レビュー待ちはここを伸ばす大きな要因（<a href="dora-metrics.html">DORA 指標</a>）。</p>
+
+  <h2 id="myths">よくある誤解</h2>
+  <details class="myth"><summary>レビューはバグを見つけるためのものなので、テストが十分なら要らない</summary><p>テストは書いた条件しか確かめない。設計のずれ、要らない複雑さ、テストの書き漏れそのものはレビューで見つかる。知識を広げる役目もテストでは代わりにならない。</p></details>
+  <details class="myth"><summary>指摘が多いほど丁寧なレビューだ</summary><p>指摘の数より、直さないと困る問題を見つけたかが大事。書式の指摘で数が増えるなら機械に移す。任意の指摘は任意と分かる形で書き、作成者の時間を必須の修正に使わせる。</p></details>
+  <details class="myth"><summary>完璧になるまで承認してはいけない</summary><p>完璧なコードはない。コード全体の健全さを確実に良くするなら承認し、残る小さな改善は任意の指摘や別の issue にする。止め続けるほど PR が大きくなり、かえって質が落ちる。</p></details>
+  <details class="myth"><summary>テストが全部通っていれば、人のレビューを省いても安全だ</summary><p>テストが確かめるのは書かれた条件だけで、テストそのものが弱い・間違っていることもある。省くなら、テストの強さを測る・設計のルールを機械で守る・出してから止められる、といったゲートを先に作り、お金や人が動く所には人のレビューを残す。</p></details>
+  <details class="myth"><summary>AI がレビューしてくれるので、人のレビューは要らない</summary><p>AI は見落としやすいパターンを拾うのは得意だが、その変更が仕様や意図に合っているか、チームとして入れるべきかは判断できない。知識を広げる役目もなくならない。AI の指摘は人が取捨選択する材料にする。</p></details>
+
+  <h2 id="related">関連メモ</h2>
+  <ul class="related">
+    <li><a href="code-reading.html">コードリーディング</a> — レビューで差分とその外側を読むときの進め方</li>
+    <li><a href="ci-cd.html">CI/CD と GitHub Actions</a> — 書式・lint・テストを機械に任せる仕組み</li>
+    <li><a href="github-services.html">GitHub サービス</a> — PR や Copilot など、レビューに使う機能</li>
+    <li><a href="dora-metrics.html">DORA 指標</a> — レビュー待ちが伸ばす「変更のリードタイム」</li>
+    <li><a href="kanban-ticket.html">カンバンとチケット駆動開発</a> — 作りかけの数を絞る WIP 制限</li>
+    <li><a href="software-factory.html">ソフトウェアファクトリー</a> — 人のレビューを減らすときに要る品質ゲートの全体像</li>
+    <li><a href="layered-defense.html">層を重ねて守る</a> — レビューを防御の 1 枚として見る考え方</li>
+    <li><a href="mutation-testing.html">ミューテーションテスト</a> — テストが本当にバグを捕まえるかを測る</li>
+  </ul>
+
+  <h2 id="sources">参考</h2>
+  <ul class="sources">
+    <li><a href="https://google.github.io/eng-practices/review/">Google Engineering Practices: Code Review</a>（承認の基準・見る観点・反応の速さ・Nit）</li>
+    <li><a href="https://www.microsoft.com/en-us/research/publication/expectations-outcomes-and-challenges-of-modern-code-review/">Bacchelli, Bird: Expectations, Outcomes, and Challenges of Modern Code Review</a>（ICSE 2013）</li>
+    <li><a href="https://smartbear.com/learn/code-review/best-practices-for-peer-code-review/">SmartBear: Best Practices for Code Review</a>（Cisco での調査）</li>
+    <li><a href="https://conventionalcomments.org/">Conventional Comments</a></li>
+    <li><a href="https://arxiv.org/abs/2406.10279">Spracklen ら: We Have a Package for You! A Comprehensive Analysis of Package Hallucinations by Code Generating LLMs</a>（存在しないパッケージ名の生成）</li>
+    <li><a href="https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches">GitHub Docs: About protected branches</a>（必須ステータスチェック・必須レビュー）</li>
+    <li><a href="https://www.pcisecuritystandards.org/document_library/">PCI Security Standards Council: Document Library</a>（PCI DSS v4.0.1 要件 6.2.3）</li>
+    <li><a href="https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/reviewing-changes-in-pull-requests/commenting-on-a-pull-request">GitHub Docs: Commenting on a pull request</a>（suggestion）</li>
+    <li><a href="https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners">GitHub Docs: About code owners</a></li>
+  </ul>
+
+  <footer id="memo-backlink"><a href="index.html">&larr; 一覧に戻る</a></footer>
+</div>
+
+<script>
+document.querySelectorAll('.tabs').forEach(group => {
+  group.addEventListener('click', e => {
+    const tab = e.target.closest('.tab');
+    if (!tab) return;
+    group.querySelectorAll('.tab').forEach(t => {
+      const on = t === tab;
+      t.setAttribute('aria-selected', String(on));
+      document.getElementById(t.dataset.panel).hidden = !on;
+    });
+  });
+});
+</script>
+
+<script type="application/json" id="memo-quiz">
+[
+  {
+    "q": "新機能の PR が 1,500 行になった。中身はファイル移動とリネーム、型の追加、機能本体、画面の変更が混ざっている。どうするのがよい？",
+    "choices": ["振る舞いを変えない整理を先に出し、型・機能・画面を順に小さい PR に分ける", "まとめて見たほうが全体が分かるので、1 本のままレビューを頼む", "レビュアーを 3 人に増やし、ファイルを分担して 1 本のまま見てもらう"],
+    "answer": 0,
+    "explain": "大きい PR は集中が続かず、設計の見落としと待ちの長さにつながる。整理と変更を分け、層ごとに積むと、1 本ごとの目的がはっきりして早く見られる。",
+    "ref": "#small"
+  },
+  {
+    "q": "AI が書く PR が増え、人が全部読むのが追いつかない。給与計算の処理も含むリポジトリで、人のレビューを減らすなら何を先にする？",
+    "choices": ["AI レビューを全 PR に入れれば、人のレビューは全部やめてよい", "必須の自動チェックやテストの強さの測定などのゲートを作り、給与計算の所は人のレビューを残す", "テストのカバレッジが 80% を超えたら、全 PR で人のレビューをやめる"],
+    "answer": 1,
+    "explain": "人のレビューは防御の 1 枚。外すなら、止めていたものを別の層で止められるようにしてから。お金や人が動く所は、取り消せない被害になるので人のレビューを残す。",
+    "ref": "#gate"
+  },
+  {
+    "q": "変数名をもっと良くできると思ったが、今のままでも動作や読みやすさに大きな問題はない。どうコメントする？",
+    "choices": ["直るまで承認しないと書き、必ず直してもらう", "わざわざ書くほどでもないので、何も言わずに黙って承認する", "nitpick (non-blocking) のように任意だと分かる形で書き、承認する"],
+    "answer": 2,
+    "explain": "健全さを確実に良くするなら承認してよい。任意の改善は任意と分かる形で伝えると、作成者が対応の優先度を判断できる。",
+    "ref": "#labels"
+  },
+  {
+    "q": "チームの PR が、出してからマージまで平均 3 日かかっている。調べると作業時間は合計 3 時間ほどだった。まず手を打つべき所は？",
+    "choices": ["コードを書く速さを上げるため、AI のコード生成を導入する", "最初の反応までの待ちを短くする（レビューの時間を決める・担当を名指しする）", "見落としを減らすため、承認に必要なレビュアーの人数を増やす"],
+    "answer": 1,
+    "explain": "時間の大半が待ちなら、作業を速くしても全体は縮まない。レビュアーを増やすと待ちはさらに伸びやすい。",
+    "ref": "#wait"
+  },
+  {
+    "q": "AI に生成させた 400 行の差分を、中身をよく確かめないまま PR にしようとしている。出す前にするべきことは？",
+    "choices": ["自分で読んで説明とテストを書き、何をなぜ変えたか説明できる状態にする", "AI レビューで指摘が出なければ、そのまま人にレビューを頼む", "レビュアーが理解すればよいので、PR の説明に「AI 生成」とだけ書く"],
+    "answer": 0,
+    "explain": "説明できない差分を出すと、理解の作業をレビュアーに押しつけることになる。AI レビューは仕様や意図に合っているかまでは判断できない。",
+    "ref": "#roles"
+  }
+]
+</script>
+</body>
+</html>
