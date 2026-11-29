@@ -211,7 +211,7 @@ footer#memo-backlink a:hover { color: var(--accent); }
       <div class="ly">
         <div class="nm"><small>LAYER 1</small>製造・品質保証（工場ライン）</div>
         <p>AI が実装・修正・テストを繰り返し、CI が基準を満たすかを自動で判定する。落ちたら AI が直して出し直す。</p>
-        <div class="chips"><span>lint・型</span><span>単体・統合・E2E</span><span>プロパティベース</span><span>ミューテーション</span><span>アーキテクチャテスト</span><span>負荷テスト</span><span>セキュリティ解析・SBOM</span></div>
+        <div class="chips"><span>lint・型</span><span>単体・統合・E2E</span><span>プロパティベース</span><span>ミューテーション</span><span>アーキテクチャテスト</span><span>負荷テスト</span><span>セキュリティ解析・SBOM</span><span>セキュリティボット</span></div>
       </div>
       <div class="down" aria-hidden="true">▼ ゲートを通った小さい変更</div>
       <div class="ly">
@@ -254,7 +254,7 @@ footer#memo-backlink a:hover { color: var(--accent); }
         <tr><td class="rh">変更・承認ルール</td><td class="who">人</td><td>どの変更に誰の承認が要るかを決める</td></tr>
       </tbody>
     </table></div>
-    <p>特に、<b>AI がテストを通すために検証そのものを無効化できない</b>ようにする。テストの削除・スキップ、CI 設定の書き換え、閾値の緩和は、AI の権限の外に置くか、人の承認を必須にする。受け入れシナリオを AI から見えない所に置く方法もある（StrongDM はシナリオをコードベースの外に置き、エージェントが合わせ込めないようにしている）。</p>
+    <p>特に、<b>AI がテストを通すために検証そのものを無効化できない</b>ようにする。テストの削除・スキップ、CI 設定の書き換え、閾値の緩和、セキュリティ警告の却下は、AI の権限の外に置くか、人の承認を必須にする。受け入れシナリオを AI から見えない所に置く方法もある（StrongDM はシナリオをコードベースの外に置き、エージェントが合わせ込めないようにしている）。</p>
   </div>
   <div class="panel card" id="d1" hidden>
     <div class="table-wrap"><table class="t-wide">
@@ -267,11 +267,14 @@ footer#memo-backlink a:hover { color: var(--accent); }
         <tr><td class="rh">スナップショットテスト</td><td class="who">AI＋CI</td><td>出力や画面の意図しない変化</td></tr>
         <tr><td class="rh">アーキテクチャテスト</td><td class="who">AI＋CI</td><td>層をまたぐ依存など、設計のルール違反</td></tr>
         <tr><td class="rh">負荷・性能テスト（Artillery など）</td><td class="who">AI＋CI</td><td>性能の劣化・負荷をかけたときの破綻</td></tr>
-        <tr><td class="rh">静的セキュリティ解析・依存関係の監査</td><td class="who">AI＋CI</td><td>脆弱なコードの形・危ない依存パッケージ</td></tr>
+        <tr><td class="rh">静的セキュリティ解析（CodeQL など）</td><td class="who">AI＋CI</td><td>SQL インジェクションなど、脆弱なコードの形</td></tr>
+        <tr><td class="rh">シークレットスキャン・プッシュ保護</td><td class="who">CI・ボット</td><td>API キーやパスワードの混入。プッシュの時点で止める</td></tr>
+        <tr><td class="rh">依存更新ボット（Dependabot・Renovate など）</td><td class="who">ボット＋CI</td><td>脆弱性が見つかった依存パッケージ。更新の PR を自動で作る</td></tr>
         <tr><td class="rh">SBOM・脆弱性スキャン</td><td class="who">CI</td><td>何が入っているかの一覧と、既知の脆弱性</td></tr>
       </tbody>
     </table></div>
     <p>ただし、<b>テストが通ることは仕様が正しいことを保証しない</b>。テストケースそのものが妥当か、受け入れ条件と合っているかも検証の対象にする。AI がコードとテストを両方書くと、同じ誤解を共有して両方が通るため。</p>
+    <p><b>セキュリティボットは止まらずに見張り続ける</b>。人がコードを読まない工場では、新しく公開された脆弱性や、AI がうっかり書いたシークレットに気づく人がいない。ボットが作る更新の PR も、ほかの変更と同じゲートを通してからマージする（パッチ版の更新だけを自動マージにする、など）。依存パッケージのリスクは <a href="supply-chain-security.html">サプライチェーンセキュリティ</a> を参照。</p>
   </div>
   <div class="panel card" id="d2" hidden>
     <div class="table-wrap"><table class="t-wide">
@@ -436,6 +439,7 @@ footer#memo-backlink a:hover { color: var(--accent); }
     <li><a href="ci-cd.html">CI/CD と GitHub Actions</a>・<a href="dora-metrics.html">DORA 指標</a> — LAYER 2 の流れと、その速さ・安定性の測り方</li>
     <li><a href="failure-isolation.html">障害を広げない設計</a>・<a href="rate-limiting.html">レート制限のアルゴリズム</a> — LAYER 3 のサーキットブレーカーと負荷遮断</li>
     <li><a href="schema-migration.html">スキーマ設計とマイグレーション</a> — ロールバックしても壊れない DB の変え方</li>
+    <li><a href="supply-chain-security.html">サプライチェーンセキュリティ</a>・<a href="secrets-management.html">シークレット管理</a> — LAYER 1 のセキュリティボットが見張るもの</li>
     <li><a href="observability.html">オブザーバビリティと OpenTelemetry</a>・<a href="data-masking.html">個人情報のマスキング</a> — 横断の仕組み</li>
     <li><a href="postmortem.html">ポストモーテム</a> — 学習のループで層を足すきっかけ</li>
   </ul>
@@ -446,6 +450,9 @@ footer#memo-backlink a:hover { color: var(--accent); }
     <li><a href="https://simonwillison.net/2026/Feb/7/software-factory/">Simon Willison: How StrongDM's AI team build serious software without even looking at the code</a>（シナリオを外に置く・懸念点）</li>
     <li><a href="https://addyosmani.com/blog/software-factories/">Addy Osmani: Software Factories, Light and Dark</a>（ライトファクトリーとダークファクトリー・理解負債）</li>
     <li><a href="https://www.artillery.io/docs">Artillery Docs</a>（負荷テスト）</li>
+    <li><a href="https://docs.github.com/en/code-security/concepts/supply-chain-security/dependabot-security-updates">GitHub Docs: Dependabot security updates</a></li>
+    <li><a href="https://docs.github.com/en/code-security/concepts/secret-security/about-push-protection">GitHub Docs: About push protection</a></li>
+    <li><a href="https://docs.renovatebot.com/key-concepts/automerge/">Renovate Docs: Automerge</a></li>
   </ul>
 
   <footer id="memo-backlink"><a href="index.html">&larr; 一覧に戻る</a></footer>
