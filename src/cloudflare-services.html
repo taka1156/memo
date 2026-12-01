@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Cloudflare サービス</title>
-<meta name="description" content="Workers・Pages・R2・D1 など Cloudflare の 9 サービスを、リクエストの流れに沿った図と使い分けで整理。">
+<meta name="description" content="Workers・Workflows・Workers AI・R2・D1 など Cloudflare の 17 サービスを、リクエストの流れと Workers から呼ぶ機能に分けた図・無料枠・使い分けで整理。">
 <meta name="memo:tags" content="インフラ">
 <meta name="memo:date" content="2026-11-01">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Noto+Sans+JP:wght@400;500;700&display=swap">
@@ -17,6 +17,7 @@
   --line: #dde1e8;
   --accent: #0077b6;
   --chip: #eceff4;
+  --c-free: #6f42c1;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -27,6 +28,7 @@
     --line: #1e2d3d;
     --accent: #00d4ff;
     --chip: #18222f;
+    --c-free: #c297ff;
   }
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -66,7 +68,7 @@ a { color: var(--accent); }
 /* 流れ図 */
 .flow {
   display: grid;
-  grid-template-columns: 1fr auto 1fr auto 1fr auto 1fr;
+  grid-template-columns: 1fr auto 1fr auto 1fr;
   align-items: stretch;
   gap: 6px;
 }
@@ -84,9 +86,39 @@ a { color: var(--accent); }
 .stage-role { font-size: 0.72rem; color: var(--fg-2); margin-bottom: 2px; }
 .arrow {
   align-self: center;
+  justify-self: center;
   color: var(--fg-2);
-  font: 700 1rem 'JetBrains Mono', ui-monospace, monospace;
+  font: 700 1rem/1 'JetBrains Mono', ui-monospace, monospace;
 }
+.arrow::before { content: "→"; }
+.bind-label {
+  text-align: center;
+  color: var(--fg-2);
+  font-size: 0.78rem;
+  margin: 10px 0 8px;
+}
+.bind-label::before { content: "↓ "; font-family: 'JetBrains Mono', ui-monospace, monospace; font-weight: 700; }
+.binds {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 8px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+}
+.free {
+  display: inline-block;
+  border: 1px solid var(--c-free);
+  color: var(--c-free);
+  border-radius: 999px;
+  padding: 0 6px;
+  font: 700 0.68rem/1.5 'Noto Sans JP', system-ui, sans-serif;
+  white-space: nowrap;
+  vertical-align: 1px;
+}
+.svc .free { margin-left: 6px; }
+.free-box { margin-top: 12px; }
+.free-box .none { font-size: 0.88rem; color: var(--fg-2); margin: 0; }
 .svc {
   text-align: left;
   border: 1px solid var(--line);
@@ -102,8 +134,8 @@ a { color: var(--accent); }
 .svc:hover { border-color: var(--accent); }
 .svc[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); background: var(--surface); }
 @media (max-width: 640px) {
-  .flow { grid-template-columns: 1fr; }
-  .arrow { transform: rotate(90deg); justify-self: center; line-height: 1; }
+  .flow, .binds { grid-template-columns: 1fr; }
+  .arrow::before { content: "↓"; }
   .stage { display: grid; grid-template-columns: 1fr 1fr; }
   .stage-name, .stage-role { grid-column: 1 / -1; }
 }
@@ -184,33 +216,40 @@ footer#memo-backlink a:hover { color: var(--accent); }
 <body>
 <div class="wrap">
   <h1>Cloudflare サービス</h1>
-  <p class="subtitle">個人開発で使っている Cloudflare の 9 サービスを、リクエストが通る順に整理したリファレンス</p>
+  <p class="subtitle">個人開発で使える Cloudflare の 17 サービスを、リクエストが通る順と Workers から呼ぶ機能に分けて整理したリファレンス</p>
 
   <div class="card summary">
     <strong>ざっくり言うと</strong>
     <ul>
-      <li>DNS → 防御 → 実行・配信 → データ の 4 層で考えると、9 サービスの役割が整理しやすい</li>
-      <li>実行の中心は <strong>Workers</strong>。API も静的サイトも動かせ、KV・R2・D1 と直接つながる（<strong>Pages</strong> の機能は Workers 側に寄ってきている）</li>
-      <li>データの置き場は中身で選ぶ: 読み中心の小さな値は KV、ファイルは R2、表形式のデータは D1</li>
+      <li>リクエストは DNS → 防御 → 実行・配信 と通り、中心の <strong>Workers</strong> が「データ」「状態・非同期」「AI」のサービスをバインディングで呼ぶ</li>
+      <li>データは中身で KV・R2・D1・Durable Objects を選び、後で回す処理は 1 件ずつなら Queues、待機や再試行を挟む手順なら <strong>Workflows</strong></li>
+      <li>Stream 以外の 16 サービスは無料プランで試せる（量に上限あり。印と詳細の「無料枠」を参照）</li>
     </ul>
   </div>
 
   <h2>リクエストの流れで見る</h2>
-  <p class="caption">ユーザーのリクエストは左から右（スマホでは上から下）へ通る。サービスを押すと下に詳細が開く。</p>
+  <p class="caption">ユーザーのリクエストは左から右（スマホでは上から下）へ通り、Workers が下の枠のサービスを呼び出す。サービスを押すと下に詳細が開く。<span class="free">無料枠</span> の印は、Free プランでも一定量まで無料で使えるサービス（印のない Stream は有料のみ）。</p>
   <div class="flow" id="flow"></div>
+  <p class="bind-label">Workers からバインディングで呼ぶ</p>
+  <div class="binds" id="binds"></div>
 
   <h2>サービス詳細</h2>
   <article class="card detail" id="detail" aria-live="polite"></article>
 
   <h2>使い分け：データをどこに置くか</h2>
-  <div class="compare" id="compare"></div>
+  <div class="compare" id="compare-data"></div>
+
+  <h2>使い分け：裏で処理を回す</h2>
+  <p class="caption">どれも Workers から呼び、リクエストの応答とは別に処理を進められる。</p>
+  <div class="compare" id="compare-async"></div>
 
   <footer id="memo-backlink"><a href="index.html">&larr; 一覧に戻る</a></footer>
 </div>
 
 <script>
 // ── データ ──────────────────────────────────────────
-// サービスを追加するときは SERVICES に 1 件足し、STAGES のどこかに id を入れる。
+// サービスを追加するときは SERVICES に 1 件足し、STAGES か GROUPS のどこかに id を入れる。
+// freeTier は無料プランで使える量（無料枠がなければ null）。
 const SERVICES = [
   {
     "id": "workers",
@@ -222,7 +261,7 @@ const SERVICES = [
       "V8 isolateで軽量に実行",
       "コールドスタートがほぼない",
       "静的アセット配信（Pagesの機能を統合）",
-      "KV・R2・D1・Durable Objectsとのバインディング",
+      "KV・R2・D1・Durable Objects・Queues・Workers AI などとのバインディング",
       "Cron Triggersによるスケジュール実行"
     ],
     "useCases": [
@@ -233,7 +272,11 @@ const SERVICES = [
       "定期バッチ処理"
     ],
     "docsUrl": "https://developers.cloudflare.com/workers/",
-    "color": "#F6821F"
+    "freeTier": [
+      "リクエスト 10万回/日",
+      "CPU 時間 10ms/呼び出し",
+      "静的アセットへのリクエストは無料・無制限"
+    ]
   },
   {
     "id": "pages",
@@ -256,7 +299,11 @@ const SERVICES = [
       "ポートフォリオ"
     ],
     "docsUrl": "https://developers.cloudflare.com/pages/",
-    "color": "#FBAD41"
+    "freeTier": [
+      "ビルド 500 回/月",
+      "静的な配信のリクエスト・帯域は無制限",
+      "Pages Functions は Workers の無料枠（10万回/日）を使う"
+    ]
   },
   {
     "id": "r2",
@@ -279,7 +326,12 @@ const SERVICES = [
       "ログアーカイブ"
     ],
     "docsUrl": "https://developers.cloudflare.com/r2/",
-    "color": "#F6821F"
+    "freeTier": [
+      "保存 10 GB-月/月",
+      "Class A 操作（書き込み・一覧）100万回/月",
+      "Class B 操作（読み取り）1,000万回/月",
+      "エグレス（外への転送）は無料"
+    ]
   },
   {
     "id": "d1",
@@ -302,7 +354,11 @@ const SERVICES = [
       "カタログデータ"
     ],
     "docsUrl": "https://developers.cloudflare.com/d1/",
-    "color": "#FBAD41"
+    "freeTier": [
+      "保存 合計 5 GB",
+      "読み取り 500万行/日",
+      "書き込み 10万行/日"
+    ]
   },
   {
     "id": "kv",
@@ -325,7 +381,11 @@ const SERVICES = [
       "リダイレクト・ルーティング表"
     ],
     "docsUrl": "https://developers.cloudflare.com/kv/",
-    "color": "#F6821F"
+    "freeTier": [
+      "読み取り 10万回/日",
+      "書き込み・削除・一覧 各 1,000回/日",
+      "保存 1 GB"
+    ]
   },
   {
     "id": "zero-trust",
@@ -348,7 +408,9 @@ const SERVICES = [
       "リモートワーク環境"
     ],
     "docsUrl": "https://developers.cloudflare.com/cloudflare-one/",
-    "color": "#FBAD41"
+    "freeTier": [
+      "50 ユーザーまで無料プランで利用できる"
+    ]
   },
   {
     "id": "waf",
@@ -357,7 +419,7 @@ const SERVICES = [
     "tagline": "L3〜L7の包括的攻撃防御",
     "description": "Webアプリケーションファイアウォールと自動DDoS緩和。OWASPルールセット、カスタムルール、ボット管理で多層防御を実現します。",
     "features": [
-      "マネージドルール（OWASP含む）",
+      "マネージドルール（OWASP などは Pro 以上）",
       "カスタムWAFルール",
       "L3/L4/L7 DDoS緩和（常時・無料）",
       "ボット対策（Bot Fight Mode／Bot Management）",
@@ -371,7 +433,11 @@ const SERVICES = [
       "不正ログイン対策"
     ],
     "docsUrl": "https://developers.cloudflare.com/waf/",
-    "color": "#F6821F"
+    "freeTier": [
+      "DDoS 緩和は全プランで常時・無制限",
+      "マネージドルールは Free Managed Ruleset のみ",
+      "レート制限ルール 1 本"
+    ]
   },
   {
     "id": "dns",
@@ -394,7 +460,9 @@ const SERVICES = [
       "負荷分散・フェイルオーバー（Load Balancing・有料）"
     ],
     "docsUrl": "https://developers.cloudflare.com/dns/",
-    "color": "#FBAD41"
+    "freeTier": [
+      "権威 DNS・DNSSEC は無料プランで使える"
+    ]
   },
   {
     "id": "stream",
@@ -417,7 +485,205 @@ const SERVICES = [
       "ライブ配信"
     ],
     "docsUrl": "https://developers.cloudflare.com/stream/",
-    "color": "#F6821F"
+    "freeTier": null
+  },
+  {
+    "id": "turnstile",
+    "name": "Cloudflare Turnstile",
+    "category": "Security",
+    "tagline": "画像パズルなしの CAPTCHA 代替",
+    "description": "フォームなどに埋め込む、人間かボットかを判定するウィジェット。利用者に画像選択のようなパズルを解かせず、ブラウザ側の検査でほとんど自動で判定します。発行されたトークンをサーバー（Workers など）で siteverify API に送って検証します。サイトが Cloudflare の DNS やプロキシを使っていなくても導入できます。",
+    "features": [
+      "パズルを解かせないチャレンジ",
+      "3 種類のウィジェットモード",
+      "サーバー側でトークンを検証（siteverify）",
+      "Cloudflare 以外でホストしたサイトでも使える"
+    ],
+    "useCases": [
+      "ログイン・会員登録フォーム",
+      "問い合わせフォームのスパム対策",
+      "コメント欄",
+      "reCAPTCHA の置き換え"
+    ],
+    "docsUrl": "https://developers.cloudflare.com/turnstile/",
+    "freeTier": [
+      "チャレンジ回数は無制限",
+      "ウィジェット 20 個まで",
+      "ウィジェットごとにホスト名 10 個まで"
+    ]
+  },
+  {
+    "id": "hyperdrive",
+    "name": "Hyperdrive",
+    "category": "Database",
+    "tagline": "既存の Postgres / MySQL を Workers から速く使う",
+    "description": "Workers から既存のデータベース（PostgreSQL・MySQL）へつなぐときに、接続プールとクエリキャッシュを肩代わりするサービス。Workers は呼び出しのたびに DB 接続を張り直すと遅くなるので、Hyperdrive が DB の近くで接続を使い回します。データ自体は元の DB に置いたまま使えます。",
+    "features": [
+      "接続プーリング",
+      "読み取りクエリのキャッシュ",
+      "PostgreSQL・MySQL 対応",
+      "既存のドライバ・ORM がそのまま使える"
+    ],
+    "useCases": [
+      "既存 DB を持つアプリを Workers に移す",
+      "PlanetScale・Neon・RDS などへの接続",
+      "DB 接続数の節約"
+    ],
+    "docsUrl": "https://developers.cloudflare.com/hyperdrive/",
+    "freeTier": [
+      "クエリ 10万回/日"
+    ]
+  },
+  {
+    "id": "durable-objects",
+    "name": "Durable Objects",
+    "category": "Stateful",
+    "tagline": "状態を持つ、世界に 1 つだけのオブジェクト",
+    "description": "ID ごとに世界でただ 1 つだけ存在する、状態を持った Worker。同じ ID への処理は 1 か所に集まって順番に実行されるので、カウンター・チャットルーム・共同編集のように強い整合性が必要な調整役に向いています。各オブジェクトが専用の SQLite ストレージを持ち、WebSocket の接続を保ったまま休止（ハイバネーション）もできます。",
+    "features": [
+      "ID ごとに単一のインスタンス",
+      "オブジェクトごとの SQLite ストレージ",
+      "WebSocket（ハイバネーション対応）",
+      "アラームで指定時刻に処理を起こす"
+    ],
+    "useCases": [
+      "チャット・マルチプレイヤーゲーム",
+      "共同編集",
+      "レート制限・カウンター",
+      "AI エージェントの状態管理（Agents SDK）"
+    ],
+    "docsUrl": "https://developers.cloudflare.com/durable-objects/",
+    "freeTier": [
+      "無料プランは SQLite バックエンドのみ",
+      "リクエスト 10万回/日",
+      "実行時間 13,000 GB-秒/日",
+      "保存 合計 5 GB"
+    ]
+  },
+  {
+    "id": "queues",
+    "name": "Cloudflare Queues",
+    "category": "Async",
+    "tagline": "Workers どうしをつなぐメッセージキュー",
+    "description": "メッセージをいったん溜めて、別の Worker（コンシューマー）にバッチで渡すメッセージキュー。受け付けと重い処理を切り離せるので、リクエストにはすぐ応答し、メール送信や画像処理は後から確実に実行できます。失敗したメッセージは再試行され、それでも失敗したらデッドレターキューに送れます。",
+    "features": [
+      "少なくとも 1 回の配信（at-least-once）",
+      "バッチ処理・再試行",
+      "デッドレターキュー（DLQ）",
+      "HTTP のプル型コンシューマー",
+      "R2 などのイベント通知の受け口"
+    ],
+    "useCases": [
+      "メール・通知の送信",
+      "画像・動画の後処理",
+      "Webhook の受け付け",
+      "ログの取り込み"
+    ],
+    "docsUrl": "https://developers.cloudflare.com/queues/",
+    "freeTier": [
+      "操作 1万回/日",
+      "メッセージの保持は最大 24 時間（有料は 14 日）"
+    ]
+  },
+  {
+    "id": "workflows",
+    "name": "Cloudflare Workflows",
+    "category": "Async",
+    "tagline": "何日も続く複数ステップの処理を落とさず実行",
+    "description": "長く続く複数ステップの処理を、途中で落ちても続きから再開できるように実行する「耐久性のある実行（durable execution）」のエンジン。処理を step.do() の単位に分けると、各ステップの結果が保存され、失敗したステップだけが自動で再試行されます。step.sleep() で数時間〜数日待ったり、step.waitForEvent() で承認などの外部イベントを待ったりできます。",
+    "features": [
+      "ステップ単位の自動再試行",
+      "ステップの結果を保存して途中から再開",
+      "step.sleep() / sleepUntil() で待機",
+      "step.waitForEvent() で外部イベントを待つ",
+      "待っている間は CPU 時間が課金されない"
+    ],
+    "useCases": [
+      "会員登録後のメール配信（数日おき）",
+      "決済・注文処理",
+      "AI を使った多段のデータ処理",
+      "人の承認を挟む処理"
+    ],
+    "docsUrl": "https://developers.cloudflare.com/workflows/",
+    "freeTier": [
+      "リクエスト・CPU 時間は Workers の無料枠と共通（10万回/日・10ms）",
+      "状態の保存 1 GB",
+      "インスタンスの状態は 3 日保持（有料は 7 日）"
+    ]
+  },
+  {
+    "id": "workers-ai",
+    "name": "Workers AI",
+    "category": "AI",
+    "tagline": "サーバーレスで AI モデルを実行",
+    "description": "Cloudflare の GPU 上で、テキスト生成・埋め込み・画像生成・音声認識などのオープンなモデルを呼び出せるサーバーレス推論。Workers から AI バインディングで呼ぶだけで、GPU の用意や管理はいりません。料金は Neuron という共通の単位で数えます。",
+    "features": [
+      "LLM・埋め込み・画像・音声などのモデル",
+      "Workers から AI バインディングで呼ぶ",
+      "REST API でも呼べる",
+      "ストリーミング応答",
+      "AI Gateway 経由でのキャッシュ・記録"
+    ],
+    "useCases": [
+      "チャットボット",
+      "要約・翻訳・分類",
+      "RAG 用の埋め込み生成",
+      "画像の説明文生成"
+    ],
+    "docsUrl": "https://developers.cloudflare.com/workers-ai/",
+    "freeTier": [
+      "1万 Neuron/日（全モデル合計）",
+      "超えて使うには Workers Paid が必要"
+    ]
+  },
+  {
+    "id": "ai-gateway",
+    "name": "AI Gateway",
+    "category": "AI",
+    "tagline": "AI API の呼び出しを 1 か所で見張る",
+    "description": "アプリと AI プロバイダー（Workers AI・OpenAI・Anthropic など）の間に入るプロキシ。リクエストの記録と分析、同じ質問への応答のキャッシュ、レート制限、失敗時のフォールバックをまとめて行えます。エンドポイントの URL を差し替えるだけで導入できます。",
+    "features": [
+      "ダッシュボードでの分析",
+      "応答のキャッシュ",
+      "レート制限",
+      "ログの保存",
+      "プロバイダーのフォールバック"
+    ],
+    "useCases": [
+      "AI のコストと使用量の把握",
+      "同じ質問のキャッシュで節約",
+      "複数プロバイダーの切り替え",
+      "AI 呼び出しの監査"
+    ],
+    "docsUrl": "https://developers.cloudflare.com/ai-gateway/",
+    "freeTier": [
+      "中核機能（分析・キャッシュ・レート制限）は全プランで無料",
+      "ログ保存は、2026/9/24 より前に作ったアカウントなら合計 10万件まで（それ以降は Workers Logs の無料枠に従う）"
+    ]
+  },
+  {
+    "id": "vectorize",
+    "name": "Vectorize",
+    "category": "AI",
+    "tagline": "埋め込みベクトルを検索するベクトル DB",
+    "description": "埋め込み（ベクトル）を保存して、意味の近いものを検索するベクトルデータベース。Workers AI で作った埋め込みを入れておけば、RAG（検索拡張生成）や意味検索・おすすめを Workers の中だけで組み立てられます。",
+    "features": [
+      "近似最近傍検索",
+      "メタデータでの絞り込み",
+      "Workers バインディング",
+      "Workers AI・OpenAI などの埋め込みに対応"
+    ],
+    "useCases": [
+      "RAG（社内文書に答えるチャット）",
+      "意味検索",
+      "おすすめ表示",
+      "似た画像・文書の検索"
+    ],
+    "docsUrl": "https://developers.cloudflare.com/vectorize/",
+    "freeTier": [
+      "検索 3,000万次元/月",
+      "保存 500万次元"
+    ]
   }
 ];
 
@@ -435,7 +701,8 @@ const STAGES = [
     "role": "通してよいか判断する",
     "services": [
       "waf",
-      "zero-trust"
+      "zero-trust",
+      "turnstile"
     ]
   },
   {
@@ -446,55 +713,114 @@ const STAGES = [
       "pages",
       "stream"
     ]
-  },
+  }
+];
+
+// Workers からバインディングで呼ぶもの
+const GROUPS = [
   {
     "name": "データ",
     "role": "保存して読み出す",
     "services": [
       "kv",
       "r2",
-      "d1"
+      "d1",
+      "hyperdrive"
+    ]
+  },
+  {
+    "name": "状態・非同期",
+    "role": "順番を守る・後で回す",
+    "services": [
+      "durable-objects",
+      "queues",
+      "workflows"
+    ]
+  },
+  {
+    "name": "AI",
+    "role": "推論して探す",
+    "services": [
+      "workers-ai",
+      "ai-gateway",
+      "vectorize"
     ]
   }
 ];
 
-// 使い分けの比較（id, 置くもの/届けるもの, 向いている用途）
-const COMPARE_HEAD = ["", "置くもの", "向いている用途"];
-const COMPARE = [
-  [
-    "kv",
-    "キーと値（設定・小さなデータ）",
-    "読み込みが多く、更新が少ないもの。世界中で低レイテンシに読める"
+// 使い分けの比較（id, 置くもの/扱うもの, 向いている用途）。キーは描画先の要素 id。
+const COMPARE_HEAD = {
+  "compare-data": ["", "置くもの", "向いている用途"],
+  "compare-async": ["", "扱うもの", "向いている用途"]
+};
+const COMPARES = {
+  "compare-data": [
+    [
+      "kv",
+      "キーと値（設定・小さなデータ）",
+      "読み込みが多く、更新が少ないもの。世界中で低レイテンシに読める"
+    ],
+    [
+      "r2",
+      "ファイル（画像・動画・バックアップ）",
+      "大きなファイルの配信や保管。外への転送料（エグレス）が無料"
+    ],
+    [
+      "d1",
+      "表形式のデータ（SQLite）",
+      "SQL で検索・結合したいアプリのデータ"
+    ],
+    [
+      "durable-objects",
+      "1 つの ID に属する状態",
+      "カウンター・チャットルームなど、頻繁に書き換えて強い整合性が要るもの"
+    ],
+    [
+      "vectorize",
+      "埋め込みベクトル",
+      "意味の近さで探したいもの（RAG・意味検索）"
+    ]
   ],
-  [
-    "r2",
-    "ファイル（画像・動画・バックアップ）",
-    "大きなファイルの配信や保管。外への転送料（エグレス）が無料"
-  ],
-  [
-    "d1",
-    "表形式のデータ（SQLite）",
-    "SQL で検索・結合したいアプリのデータ"
+  "compare-async": [
+    [
+      "queues",
+      "1 件ずつのメッセージ",
+      "受け付けと重い処理を切り離す。大量の独立した仕事を後でまとめて処理"
+    ],
+    [
+      "workflows",
+      "複数ステップの手順",
+      "途中で待つ（数日の sleep・承認）や、ステップごとの再試行が要る長い処理"
+    ],
+    [
+      "durable-objects",
+      "1 つの ID の状態と処理",
+      "同じ相手への処理を 1 か所で順番に。アラームで指定時刻に起こす"
+    ]
   ]
-];
+};
 
 // ── 描画 ──────────────────────────────────────────
 const byId = Object.fromEntries(SERVICES.map(s => [s.id, s]));
-const order = STAGES.flatMap(st => st.services);
+const order = [...STAGES, ...GROUPS].flatMap(st => st.services);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const shortName = s => s.name.replace(/^(Cloudflare|GitHub)\s+/, '');
+const freeMark = s => s.freeTier ? '<span class="free">無料枠</span>' : '';
 
-function renderFlow() {
-  document.getElementById('flow').innerHTML = STAGES.map((st, i) => `
-    ${i ? '<div class="arrow" aria-hidden="true">→</div>' : ''}
+const stageHtml = st => `
     <div class="stage">
       <div class="stage-name">${esc(st.name)}</div>
       <div class="stage-role">${esc(st.role)}</div>
       ${st.services.map(id => `
         <button class="svc" type="button" data-id="${id}" aria-pressed="false">
-          ${esc(shortName(byId[id]))}<small>${esc(byId[id].category)}</small>
+          <span class="svc-name">${esc(shortName(byId[id]))}</span>${freeMark(byId[id])}<small>${esc(byId[id].category)}</small>
         </button>`).join('')}
-    </div>`).join('');
+    </div>`;
+
+function renderFlow() {
+  document.getElementById('flow').innerHTML =
+    STAGES.map((st, i) => (i ? '<div class="arrow" aria-hidden="true"></div>' : '') + stageHtml(st)).join('');
+  document.getElementById('binds').innerHTML = GROUPS.map(stageHtml).join('');
 }
 
 function renderDetail(id, scroll) {
@@ -503,8 +829,11 @@ function renderDetail(id, scroll) {
   const prev = byId[order[(i - 1 + order.length) % order.length]];
   const next = byId[order[(i + 1) % order.length]];
   const el = document.getElementById('detail');
+  const free = s.freeTier
+    ? `<div class="box free-box"><h4>無料枠（Free プラン）</h4><ul>${s.freeTier.map(f => `<li>${esc(f)}</li>`).join('')}</ul></div>`
+    : `<div class="box free-box"><h4>無料枠</h4><p class="none">なし（有料のみ）</p></div>`;
   el.innerHTML = `
-    <div class="detail-top"><span class="chip">${esc(s.category)}</span></div>
+    <div class="detail-top"><span class="chip">${esc(s.category)}</span>${s.freeTier ? '<span class="free">無料枠あり</span>' : ''}</div>
     <h3>${esc(s.name)}</h3>
     <p class="tagline">${esc(s.tagline)}</p>
     <p>${esc(s.description)}</p>
@@ -512,6 +841,7 @@ function renderDetail(id, scroll) {
       <div class="box"><h4>主な機能</h4><ul>${s.features.map(f => `<li>${esc(f)}</li>`).join('')}</ul></div>
       <div class="box"><h4>ユースケース</h4><ul>${s.useCases.map(u => `<li>${esc(u)}</li>`).join('')}</ul></div>
     </div>
+    ${free}
     <div class="detail-foot">
       <a class="docs-link" href="${esc(s.docsUrl)}" target="_blank" rel="noopener noreferrer">公式ドキュメント →</a>
       <div class="pager">
@@ -524,9 +854,9 @@ function renderDetail(id, scroll) {
   if (scroll) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-function renderCompare() {
-  const head = `<div class="compare-row head">${COMPARE_HEAD.map(h => `<span>${esc(h)}</span>`).join('')}</div>`;
-  document.getElementById('compare').innerHTML = head + COMPARE.map(([id, what, use]) => `
+function renderCompare(target) {
+  const head = `<div class="compare-row head">${COMPARE_HEAD[target].map(h => `<span>${esc(h)}</span>`).join('')}</div>`;
+  document.getElementById(target).innerHTML = head + COMPARES[target].map(([id, what, use]) => `
     <div class="card compare-row">
       <span class="name">${esc(shortName(byId[id]))}</span>
       <span class="what">${esc(what)}</span>
@@ -535,14 +865,14 @@ function renderCompare() {
 }
 
 renderFlow();
-renderCompare();
+Object.keys(COMPARES).forEach(renderCompare);
 const initial = byId[location.hash.slice(1)] ? location.hash.slice(1) : order[0];
 renderDetail(initial, false);
 
-document.getElementById('flow').addEventListener('click', e => {
+document.querySelectorAll('#flow, #binds').forEach(el => el.addEventListener('click', e => {
   const b = e.target.closest('.svc');
   if (b) renderDetail(b.dataset.id, true);
-});
+}));
 document.getElementById('detail').addEventListener('click', e => {
   const b = e.target.closest('.pager button');
   if (b) renderDetail(b.dataset.id, false);
@@ -559,7 +889,7 @@ document.getElementById('detail').addEventListener('click', e => {
     ],
     "answer": 1,
     "explain": "R2 は S3 互換のオブジェクトストレージで、外への転送料がかからない。",
-    "ref": "#compare"
+    "ref": "#compare-data"
   },
   {
     "q": "フィーチャーフラグや設定値など、読み込みが多く更新が少ない小さな値を世界中から速く読みたい。置き場所は？",
@@ -570,7 +900,7 @@ document.getElementById('detail').addEventListener('click', e => {
     ],
     "answer": 0,
     "explain": "KV は世界中のエッジに複製されるキー・バリューストアで、読み取りが多い用途向き。",
-    "ref": "#compare"
+    "ref": "#compare-data"
   },
   {
     "q": "ページビューのカウンターを KV に入れて毎回書き換えたら、値がずれたり反映が遅れたりする。どうする？",
@@ -603,6 +933,28 @@ document.getElementById('detail').addEventListener('click', e => {
     ],
     "answer": 2,
     "explain": "プロキシを有効にしたレコードだけが Cloudflare の CDN・WAF を経由する。",
+    "ref": "#flow"
+  },
+  {
+    "q": "会員登録の 3 日後と 7 日後にフォローメールを送り、送信に失敗したらその手順だけやり直したい。向いているのは？",
+    "choices": [
+      "KV に送信予定を書いておく",
+      "Workflows で step.sleep() と step.do() を組み合わせる",
+      "Turnstile で登録フォームを守る"
+    ],
+    "answer": 1,
+    "explain": "Workflows は各ステップの結果を保存して途中から再開でき、step.sleep() で数日待てる。失敗したステップは自動で再試行される。",
+    "ref": "#compare-async"
+  },
+  {
+    "q": "無料プランで Workers AI を使っている。1 日の無料分（1 万 Neuron）を超えて使いたいときは？",
+    "choices": [
+      "Workers Paid プランにする",
+      "AI Gateway を通すと無制限になる",
+      "翌月まで待つ"
+    ],
+    "answer": 0,
+    "explain": "Workers AI の無料枠は 1 日 1 万 Neuron。超えて使うには Workers Paid が必要で、超過分が Neuron 単位で課金される。無料枠は毎日 00:00 UTC にリセットされる。",
     "ref": "#flow"
   }
 ]
