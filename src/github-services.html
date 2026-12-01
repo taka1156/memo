@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>GitHub サービス</title>
-<meta name="description" content="Actions・Pages・Codespaces など GitHub の 9 サービスを、開発の流れに沿った図と使い分けで整理。">
+<meta name="description" content="Actions・Pages・Copilot・Dependabot など GitHub の 12 サービスを、開発の流れに沿った図・無料で使える範囲・使い分けで整理。">
 <meta name="memo:tags" content="開発ツール">
 <meta name="memo:date" content="2026-11-01">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Noto+Sans+JP:wght@400;500;700&display=swap">
@@ -17,6 +17,7 @@
   --line: #dde1e8;
   --accent: #0077b6;
   --chip: #eceff4;
+  --c-free: #6f42c1;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -27,6 +28,7 @@
     --line: #1e2d3d;
     --accent: #00d4ff;
     --chip: #18222f;
+    --c-free: #c297ff;
   }
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -84,9 +86,23 @@ a { color: var(--accent); }
 .stage-role { font-size: 0.72rem; color: var(--fg-2); margin-bottom: 2px; }
 .arrow {
   align-self: center;
+  justify-self: center;
   color: var(--fg-2);
-  font: 700 1rem 'JetBrains Mono', ui-monospace, monospace;
+  font: 700 1rem/1 'JetBrains Mono', ui-monospace, monospace;
 }
+.arrow::before { content: "→"; }
+.free {
+  display: inline-block;
+  border: 1px solid var(--c-free);
+  color: var(--c-free);
+  border-radius: 999px;
+  padding: 0 6px;
+  font: 700 0.68rem/1.5 'Noto Sans JP', system-ui, sans-serif;
+  white-space: nowrap;
+  vertical-align: 1px;
+}
+.svc .free { margin-left: 6px; }
+.free-box { margin-top: 12px; }
 .svc {
   text-align: left;
   border: 1px solid var(--line);
@@ -103,7 +119,7 @@ a { color: var(--accent); }
 .svc[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); background: var(--surface); }
 @media (max-width: 640px) {
   .flow { grid-template-columns: 1fr; }
-  .arrow { transform: rotate(90deg); justify-self: center; line-height: 1; }
+  .arrow::before { content: "↓"; }
   .stage { display: grid; grid-template-columns: 1fr 1fr; }
   .stage-name, .stage-role { grid-column: 1 / -1; }
 }
@@ -184,19 +200,19 @@ footer#memo-backlink a:hover { color: var(--accent); }
 <body>
 <div class="wrap">
   <h1>GitHub サービス</h1>
-  <p class="subtitle">個人開発で使っている GitHub の 9 サービスを、開発の流れに沿って整理したリファレンス</p>
+  <p class="subtitle">個人開発で使える GitHub の 12 サービスを、開発の流れに沿って整理したリファレンス</p>
 
   <div class="card summary">
     <strong>ざっくり言うと</strong>
     <ul>
-      <li>計画 → 開発 → 検査・自動化 → 配布・公開 の順に並べると、9 サービスの役割が整理しやすい</li>
+      <li>計画 → 開発 → 検査・自動化 → 配布・公開 の順に並べると、12 サービスの役割が整理しやすい</li>
       <li>中心は <strong>Actions</strong>。テスト・セキュリティ検査・デプロイ・リリースをつなぐ自動化の土台になる</li>
-      <li>配布先は中身で選ぶ: ライブラリやイメージは Packages、バイナリは Releases、Web サイトは Pages</li>
+      <li>公開リポジトリならほぼ無料。プライベートは Actions などに上限があり、Pages と Advanced Security は有料</li>
     </ul>
   </div>
 
   <h2>開発の流れで見る</h2>
-  <p class="caption">左から右（スマホでは上から下）へ進む開発の流れ。サービスを押すと下に詳細が開く。</p>
+  <p class="caption">左から右（スマホでは上から下）へ進む開発の流れ。サービスを押すと下に詳細が開く。印は個人の GitHub Free で使える範囲: <span class="free">無料</span> は制限なしで使える、<span class="free">無料枠</span> は上限まで無料、<span class="free">公開のみ無料</span> は公開リポジトリなら無料。</p>
   <div class="flow" id="flow"></div>
 
   <h2>サービス詳細</h2>
@@ -211,6 +227,7 @@ footer#memo-backlink a:hover { color: var(--accent); }
 <script>
 // ── データ ──────────────────────────────────────────
 // サービスを追加するときは SERVICES に 1 件足し、STAGES のどこかに id を入れる。
+// free は無料の範囲（free: 無料 / quota: 無料枠あり / public: 公開リポのみ無料）、freeTier はその中身。
 const SERVICES = [
   {
     "id": "actions",
@@ -233,7 +250,12 @@ const SERVICES = [
       "定期バッチ処理"
     ],
     "docsUrl": "https://docs.github.com/actions",
-    "color": "#2088FF"
+    "free": "quota",
+    "freeTier": [
+      "公開リポジトリの標準ランナーは無料",
+      "プライベートは月 $12 分の実行（Linux ランナーで約 2,000 分）",
+      "アーティファクトの保存 500 MB（Packages と共有）"
+    ]
   },
   {
     "id": "pages",
@@ -256,7 +278,12 @@ const SERVICES = [
       "ランディングページ"
     ],
     "docsUrl": "https://docs.github.com/pages",
-    "color": "#79B8FF"
+    "free": "public",
+    "freeTier": [
+      "GitHub Free では公開リポジトリのみ（プライベートは Pro 以上）",
+      "サイトは 1 GB まで",
+      "帯域は月 100 GB のソフトリミット"
+    ]
   },
   {
     "id": "packages",
@@ -279,14 +306,19 @@ const SERVICES = [
       "プライベートレジストリ"
     ],
     "docsUrl": "https://docs.github.com/packages",
-    "color": "#2088FF"
+    "free": "quota",
+    "freeTier": [
+      "公開パッケージは無料",
+      "プライベートは保存 500 MB・転送 1 GB/月",
+      "Actions から GITHUB_TOKEN で取得する転送は無料"
+    ]
   },
   {
     "id": "copilot",
     "name": "GitHub Copilot",
     "category": "AI",
     "tagline": "補完からエージェントまで、AIが開発に並走",
-    "description": "IDEやGitHub上で使えるAIコーディングアシスタント。OpenAI・Anthropic・Googleなど複数のモデルから選べます。補完やチャットに加え、IDE内で編集・実行まで進めるエージェントモードや、Issueやタスクを任せるとクラウド上のブランチで作業し、必要に応じてPRまで作るクラウドエージェント（旧称：コーディングエージェント）も提供しています。無料プランもあります。",
+    "description": "IDEやGitHub上で使えるAIコーディングアシスタント。OpenAI・Anthropic・Googleなど複数のモデルから選べます。補完やチャットに加え、IDE内で編集・実行まで進めるエージェントモードや、Issueやタスクを任せるとクラウド上のブランチで作業し、必要に応じてPRまで作るクラウドエージェント（旧称：コーディングエージェント）も提供しています。2026年6月から、チャットやエージェントの利用は GitHub AI Credits（トークン量に応じて消費）で数える方式になりました。無料プランの Copilot Free もあります。",
     "features": [
       "コード補完",
       "チャット（複数モデルから選択）",
@@ -302,7 +334,12 @@ const SERVICES = [
       "新しい言語・ライブラリの学習"
     ],
     "docsUrl": "https://docs.github.com/copilot",
-    "color": "#79B8FF"
+    "free": "quota",
+    "freeTier": [
+      "Copilot Free: コード補完 2,000 回/月",
+      "チャット・エージェント用に少量の AI Credits",
+      "クラウドエージェントは有料プランのみ"
+    ]
   },
   {
     "id": "security",
@@ -325,7 +362,11 @@ const SERVICES = [
       "SAST統合"
     ],
     "docsUrl": "https://docs.github.com/code-security",
-    "color": "#2088FF"
+    "free": "public",
+    "freeTier": [
+      "公開リポジトリではコードスキャン・シークレットスキャン・プッシュ保護が無料",
+      "プライベートは Secret Protection / Code Security の購入が必要"
+    ]
   },
   {
     "id": "projects",
@@ -348,7 +389,10 @@ const SERVICES = [
       "OKR管理"
     ],
     "docsUrl": "https://docs.github.com/issues/planning-and-tracking-with-projects",
-    "color": "#79B8FF"
+    "free": "free",
+    "freeTier": [
+      "GitHub Free で使える"
+    ]
   },
   {
     "id": "releases",
@@ -371,7 +415,11 @@ const SERVICES = [
       "自動リリースパイプライン"
     ],
     "docsUrl": "https://docs.github.com/repositories/releasing-projects-on-github",
-    "color": "#2088FF"
+    "free": "free",
+    "freeTier": [
+      "GitHub Free で使える",
+      "添付ファイルは 1 つ 2 GiB 未満"
+    ]
   },
   {
     "id": "codespaces",
@@ -394,7 +442,12 @@ const SERVICES = [
       "ローカル環境依存解消"
     ],
     "docsUrl": "https://docs.github.com/codespaces",
-    "color": "#79B8FF"
+    "free": "quota",
+    "freeTier": [
+      "個人アカウントは 120 コア時間/月（2 コアで 60 時間）",
+      "保存 15 GB-月/月",
+      "Organization のアカウントには無料枠なし"
+    ]
   },
   {
     "id": "discussions",
@@ -417,7 +470,87 @@ const SERVICES = [
       "ナレッジベース構築"
     ],
     "docsUrl": "https://docs.github.com/discussions",
-    "color": "#2088FF"
+    "free": "free",
+    "freeTier": [
+      "GitHub Free で使える"
+    ]
+  },
+  {
+    "id": "issues",
+    "name": "GitHub Issues",
+    "category": "Planning",
+    "tagline": "バグ・要望・タスクを記録して追う",
+    "description": "バグ報告・機能要望・タスクを 1 件ずつ記録するトラッカー。ラベル・担当者・マイルストーンで整理し、コミットや PR から「fixes #123」のように参照すると、マージ時に自動でクローズできます。サブ Issue で大きな作業を分割したり、Issue テンプレートで報告の書式をそろえたりもできます。",
+    "features": [
+      "ラベル・担当者・マイルストーン",
+      "Issue テンプレート・フォーム",
+      "サブ Issue",
+      "PR・コミットからの参照と自動クローズ",
+      "Projects への追加"
+    ],
+    "useCases": [
+      "バグ報告の受け付け",
+      "機能要望の管理",
+      "タスク管理",
+      "Copilot へ作業を任せる起点"
+    ],
+    "docsUrl": "https://docs.github.com/issues",
+    "free": "free",
+    "freeTier": [
+      "GitHub Free で使える"
+    ]
+  },
+  {
+    "id": "pull-requests",
+    "name": "Pull Requests",
+    "category": "Review",
+    "tagline": "変更をレビューしてからマージする",
+    "description": "ブランチの変更を取り込む前に、差分を見ながら議論・レビューする仕組み。行ごとのコメントや変更提案ができ、Actions のチェック結果も同じ画面に並びます。ブランチ保護やルールセットで「レビュー承認とチェック成功を必須にする」と、壊れた変更が main に入るのを防げます。",
+    "features": [
+      "差分への行コメント・変更提案",
+      "レビューの承認・変更要求",
+      "ステータスチェックの表示",
+      "ドラフト PR",
+      "マージキュー・自動マージ"
+    ],
+    "useCases": [
+      "コードレビュー",
+      "CI を通ってからのマージ",
+      "OSS へのコントリビュート受け付け",
+      "変更の議論の記録"
+    ],
+    "docsUrl": "https://docs.github.com/pull-requests",
+    "free": "free",
+    "freeTier": [
+      "GitHub Free で使える",
+      "プライベートリポジトリでの必須レビュー・ブランチ保護は Pro / Team 以上"
+    ]
+  },
+  {
+    "id": "dependabot",
+    "name": "Dependabot",
+    "category": "Security",
+    "tagline": "依存パッケージの脆弱性と更新を自動で知らせる",
+    "description": "依存パッケージを見張り、既知の脆弱性があればアラートを出し、修正版へ上げる PR を自動で作るボット。.github/dependabot.yml を置けば、脆弱性に関係なく定期的にバージョンを上げる PR も作れます。npm・pip・Go modules・Docker・GitHub Actions など多くのエコシステムに対応します。",
+    "features": [
+      "Dependabot アラート（既知の脆弱性）",
+      "セキュリティアップデートの PR",
+      "バージョンアップデートの PR（定期）",
+      "PR のグループ化",
+      "多くのパッケージエコシステムに対応"
+    ],
+    "useCases": [
+      "脆弱な依存の早期発見",
+      "依存の定期更新",
+      "Actions のバージョン固定の更新",
+      "放置リポジトリの保守"
+    ],
+    "docsUrl": "https://docs.github.com/code-security/dependabot",
+    "free": "free",
+    "freeTier": [
+      "公開・プライベートを問わず全リポジトリで無料",
+      "更新 PR は Actions のランナーで動くが、標準ランナーの分は Actions の無料枠を消費しない（プライベートでも無料）"
+    ]
   }
 ];
 
@@ -427,6 +560,7 @@ const STAGES = [
     "name": "計画",
     "role": "何を作るか決める",
     "services": [
+      "issues",
       "projects",
       "discussions"
     ]
@@ -443,8 +577,10 @@ const STAGES = [
     "name": "検査・自動化",
     "role": "確かめて流す",
     "services": [
+      "pull-requests",
+      "actions",
       "security",
-      "actions"
+      "dependabot"
     ]
   },
   {
@@ -483,16 +619,18 @@ const byId = Object.fromEntries(SERVICES.map(s => [s.id, s]));
 const order = STAGES.flatMap(st => st.services);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const shortName = s => s.name.replace(/^(Cloudflare|GitHub)\s+/, '');
+const FREE_LABEL = { free: '無料', quota: '無料枠', public: '公開のみ無料' };
+const freeMark = s => `<span class="free">${FREE_LABEL[s.free]}</span>`;
 
 function renderFlow() {
   document.getElementById('flow').innerHTML = STAGES.map((st, i) => `
-    ${i ? '<div class="arrow" aria-hidden="true">→</div>' : ''}
+    ${i ? '<div class="arrow" aria-hidden="true"></div>' : ''}
     <div class="stage">
       <div class="stage-name">${esc(st.name)}</div>
       <div class="stage-role">${esc(st.role)}</div>
       ${st.services.map(id => `
         <button class="svc" type="button" data-id="${id}" aria-pressed="false">
-          ${esc(shortName(byId[id]))}<small>${esc(byId[id].category)}</small>
+          <span class="svc-name">${esc(shortName(byId[id]))}</span>${freeMark(byId[id])}<small>${esc(byId[id].category)}</small>
         </button>`).join('')}
     </div>`).join('');
 }
@@ -504,7 +642,7 @@ function renderDetail(id, scroll) {
   const next = byId[order[(i + 1) % order.length]];
   const el = document.getElementById('detail');
   el.innerHTML = `
-    <div class="detail-top"><span class="chip">${esc(s.category)}</span></div>
+    <div class="detail-top"><span class="chip">${esc(s.category)}</span>${freeMark(s)}</div>
     <h3>${esc(s.name)}</h3>
     <p class="tagline">${esc(s.tagline)}</p>
     <p>${esc(s.description)}</p>
@@ -512,6 +650,7 @@ function renderDetail(id, scroll) {
       <div class="box"><h4>主な機能</h4><ul>${s.features.map(f => `<li>${esc(f)}</li>`).join('')}</ul></div>
       <div class="box"><h4>ユースケース</h4><ul>${s.useCases.map(u => `<li>${esc(u)}</li>`).join('')}</ul></div>
     </div>
+    <div class="box free-box"><h4>無料で使える範囲（個人の GitHub Free）</h4><ul>${s.freeTier.map(f => `<li>${esc(f)}</li>`).join('')}</ul></div>
     <div class="detail-foot">
       <a class="docs-link" href="${esc(s.docsUrl)}" target="_blank" rel="noopener noreferrer">公式ドキュメント →</a>
       <div class="pager">
@@ -603,6 +742,17 @@ document.getElementById('detail').addEventListener('click', e => {
     ],
     "answer": 1,
     "explain": "Codespaces は devcontainer の定義から同じ環境をクラウドに即座に立ち上げる。",
+    "ref": "#flow"
+  },
+  {
+    "q": "GitHub Free の個人アカウントで、プライベートリポジトリから GitHub Pages のサイトを公開したい。どうなる？",
+    "choices": [
+      "そのまま公開できる",
+      "GitHub Pro などの有料プランにするか、リポジトリを公開にする必要がある",
+      "Actions でデプロイすればプライベートのままでも無料で公開できる"
+    ],
+    "answer": 1,
+    "explain": "GitHub Free では Pages は公開リポジトリでのみ使える。プライベートリポジトリから公開するには Pro・Team などのプランが要る。",
     "ref": "#flow"
   }
 ]
