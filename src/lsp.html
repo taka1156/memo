@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LSP の仕組み</title>
+<meta name="description" content="補完や定義ジャンプを誰がどう計算しているのか、LSP の会話の流れ・成り立つ前提・限界と、構文やデバッグを受け持つまわりの部品の地図。">
+<meta name="memo:tags" content="開発ツール, 言語">
+<meta name="memo:date" content="2026-12-06">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Noto+Sans+JP:wght@400;500;700&display=swap">
+<style>
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --fg: #1c2230;
+  --fg-2: #5a6376;
+  --line: #dde1e8;
+  --accent: #0077b6; /* 実際の色は memo.config.json の branding で決まり、memo:head が上書きする */
+  --chip: #eceff4;
+  --c-ed: #1d4ed8;   /* エディター（クライアント） */
+  --c-ls: #be185d;   /* 言語サーバー・言語側 */
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0a0e14;
+    --surface: #111823;
+    --fg: #cdd9e5;
+    --fg-2: #7d8b9d;
+    --line: #1e2d3d;
+    --accent: #00d4ff;
+    --chip: #18222f;
+    --c-ed: #60a5fa;
+    --c-ls: #f472b6;
+  }
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: 'Noto Sans JP', system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.7;
+  padding: 40px 16px 72px;
+}
+.wrap { max-width: 880px; margin: 0 auto; }
+h1 {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: clamp(1.2rem, 4vw, 1.6rem);
+  color: var(--accent);
+  letter-spacing: 0.06em;
+}
+.subtitle { color: var(--fg-2); font-size: 0.85rem; margin: 4px 0 28px; }
+h2 {
+  font-size: 1.1rem;
+  margin: 36px 0 12px;
+  padding-left: 10px;
+  border-left: 3px solid var(--accent);
+}
+h3 { font-size: 0.95rem; margin: 0 0 6px; }
+p { margin: 8px 0; }
+a { color: var(--accent); }
+code {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: max(0.85em, 0.68rem);
+  background: var(--chip);
+  padding: 1px 5px;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+pre {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.8rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  margin: 10px 0;
+}
+pre code { background: none; padding: 0; overflow-wrap: normal; }
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px 18px;
+}
+
+/* タブ */
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+.tab {
+  border: 1px solid var(--line);
+  background: var(--chip);
+  color: var(--fg-2);
+  border-radius: 999px;
+  padding: 5px 14px;
+  font: 600 0.78rem 'JetBrains Mono', ui-monospace, monospace;
+  cursor: pointer;
+}
+.tab[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.panel[hidden] { display: none; }
+
+/* M×N の図 */
+.mn svg { display: block; width: 100%; max-width: 520px; margin: 0 auto; height: auto; }
+.mn .ln { stroke: var(--fg-2); stroke-width: 1; }
+.mn .ed { fill: var(--surface); stroke: var(--c-ed); stroke-width: 1.5; }
+.mn .ls { fill: var(--surface); stroke: var(--c-ls); stroke-width: 1.5; }
+.mn .hub { fill: var(--chip); stroke: var(--fg-2); stroke-width: 1.2; }
+.mn text { fill: var(--fg); font: 500 10.5px 'Noto Sans JP', system-ui, sans-serif; text-anchor: middle; }
+.mn .hubt { font: 700 11px 'JetBrains Mono', ui-monospace, monospace; }
+.mn .cap { fill: var(--fg-2); font-size: 10px; }
+.legend i.ed { border: 2px solid var(--c-ed); background: transparent; }
+.legend i.ls { border: 2px solid var(--c-ls); background: transparent; }
+
+/* 前提の 3 枚 */
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+@media (max-width: 720px) { .grid3 { grid-template-columns: 1fr; } }
+.grid3 .card p { font-size: 0.88rem; margin: 4px 0 0; }
+
+/* 部品の地図 */
+.map { display: grid; gap: 10px; }
+.map .editor {
+  text-align: center;
+  font-weight: 700;
+  background: var(--surface);
+  border: 2px solid var(--c-ed);
+  border-radius: 10px;
+  padding: 10px;
+}
+.map .editor small { display: block; font-weight: 400; color: var(--fg-2); font-size: 0.78rem; }
+.map .down { text-align: center; color: var(--fg-2); font-size: 0.8rem; }
+.map .groups { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+@media (max-width: 720px) { .map .groups { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 420px) { .map .groups { grid-template-columns: 1fr; } }
+.map .g {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.map .g.core { border: 2px solid var(--c-ls); }
+.map .g h3 { font-size: 0.82rem; color: var(--fg-2); margin-bottom: 6px; }
+.map .g ul { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
+.map .g li {
+  font: 500 0.78rem 'JetBrains Mono', ui-monospace, monospace;
+  background: var(--chip);
+  border-radius: 6px;
+  padding: 2px 8px;
+}
+table { border-collapse: collapse; width: 100%; min-width: 600px; font-size: 0.86rem; }
+td code { white-space: nowrap; overflow-wrap: normal; }
+table.parts { min-width: 640px; }
+table.parts td:first-child { white-space: normal; width: 9em; }
+th, td { border-bottom: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+th { color: var(--fg-2); font-weight: 600; white-space: nowrap; }
+td:first-child { min-width: 7em; }
+
+footer#memo-backlink {
+  margin-top: 40px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  text-align: center;
+}
+footer#memo-backlink a {
+  display: inline-block;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--fg-2);
+  font: 600 12px/1.4 'JetBrains Mono', ui-monospace, monospace;
+  letter-spacing: .08em;
+  text-decoration: none;
+}
+footer#memo-backlink a:hover { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>LSP の仕組み</h1>
+  <p class="subtitle">補完や定義ジャンプは誰が計算しているのか。エディターと言語をつなぐ共通の約束事と、そのまわりの部品の地図</p>
+
+  <div class="card summary">
+    <strong>ざっくり言うと</strong>
+    <ul>
+      <li>LSP は、エディターと別プロセスの「言語サーバー」が、補完や診断を JSON-RPC でやり取りするための共通プロトコル。</li>
+      <li>言語ごとにサーバーを 1 つ作れば、どのエディターでも同じ補完・定義ジャンプ・リネームが使える。</li>
+      <li>価値の本体は裏の解析エンジンで、構文・デバッグ・ビルドなどは LSP 以外の共通部品が分担している。</li>
+    </ul>
+  </div>
+
+  <h2 id="why">なぜ必要か：M×N を M+N にする</h2>
+  <p>LSP（Language Server Protocol）以前は、「Vim で Go の補完」「Emacs で Rust の補完」のように、<b>エディターと言語の組み合わせごと</b>にプラグインが作られていました。エディター M 個 × 言語 N 個の組み合わせがあり、しかもプラグインはエディターごとの言語（Vim script、Emacs Lisp、JavaScript など）で書き直されるので、同じ言語でもエディターによって補完の質がばらばらでした。</p>
+  <p>LSP は、間に共通の約束事を 1 つ置きます。言語側は<b>言語サーバー</b>を 1 つ、エディター側は <b>LSP クライアント</b>を 1 つ作れば、どの組み合わせでもつながります。仕組みは 2016 年に Microsoft が VS Code とともに公開しました。</p>
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" aria-selected="true" data-panel="mn-before">LSP 以前</button>
+    <button class="tab" role="tab" aria-selected="false" data-panel="mn-after">LSP 以後</button>
+  </div>
+  <div class="panel card mn" id="mn-before">
+    <svg viewBox="0 0 260 152" role="img" aria-label="3つのエディターと3つの言語を、組み合わせごとのプラグインで全部つなぐ図">
+      <g>
+        <line class="ln" x1="64" y1="30" x2="196" y2="30"/><line class="ln" x1="64" y1="30" x2="196" y2="72"/><line class="ln" x1="64" y1="30" x2="196" y2="114"/>
+        <line class="ln" x1="64" y1="72" x2="196" y2="30"/><line class="ln" x1="64" y1="72" x2="196" y2="72"/><line class="ln" x1="64" y1="72" x2="196" y2="114"/>
+        <line class="ln" x1="64" y1="114" x2="196" y2="30"/><line class="ln" x1="64" y1="114" x2="196" y2="72"/><line class="ln" x1="64" y1="114" x2="196" y2="114"/>
+      </g>
+      <rect class="ed" x="6" y="17" width="58" height="26" rx="5"/><text x="35" y="34">VS Code</text>
+      <rect class="ed" x="6" y="59" width="58" height="26" rx="5"/><text x="35" y="76">Neovim</text>
+      <rect class="ed" x="6" y="101" width="58" height="26" rx="5"/><text x="35" y="118">Emacs</text>
+      <rect class="ls" x="196" y="17" width="58" height="26" rx="5"/><text x="225" y="34">Go</text>
+      <rect class="ls" x="196" y="59" width="58" height="26" rx="5"/><text x="225" y="76">Rust</text>
+      <rect class="ls" x="196" y="101" width="58" height="26" rx="5"/><text x="225" y="118">Python</text>
+      <text class="cap" x="130" y="144">線 1 本 = プラグイン 1 つ。3 × 3 = 9 個</text>
+    </svg>
+  </div>
+  <div class="panel card mn" id="mn-after" hidden>
+    <svg viewBox="0 0 260 152" role="img" aria-label="エディターと言語サーバーが LSP を介してつながる図">
+      <line class="ln" x1="64" y1="30" x2="110" y2="72"/><line class="ln" x1="64" y1="72" x2="110" y2="72"/><line class="ln" x1="64" y1="114" x2="110" y2="72"/>
+      <line class="ln" x1="150" y1="72" x2="178" y2="30"/><line class="ln" x1="150" y1="72" x2="178" y2="72"/><line class="ln" x1="150" y1="72" x2="178" y2="114"/>
+      <rect class="ed" x="6" y="17" width="58" height="26" rx="5"/><text x="35" y="34">VS Code</text>
+      <rect class="ed" x="6" y="59" width="58" height="26" rx="5"/><text x="35" y="76">Neovim</text>
+      <rect class="ed" x="6" y="101" width="58" height="26" rx="5"/><text x="35" y="118">Emacs</text>
+      <circle class="hub" cx="130" cy="72" r="21"/><text class="hubt" x="130" y="76">LSP</text>
+      <rect class="ls" x="178" y="17" width="80" height="26" rx="5"/><text x="219" y="34">gopls</text>
+      <rect class="ls" x="178" y="59" width="80" height="26" rx="5"/><text x="219" y="76">rust-analyzer</text>
+      <rect class="ls" x="178" y="101" width="80" height="26" rx="5"/><text x="219" y="118">Pyright</text>
+      <text class="cap" x="130" y="144">クライアント 3 + サーバー 3 = 6 個の実装</text>
+    </svg>
+  </div>
+  <div class="legend"><span><i class="ed"></i>エディター（クライアント）</span><span><i class="ls"></i>言語・言語サーバー</span></div>
+  <p class="note">エディターの差は「どの言語に強いか」から、操作感や UI の好みの差に近づきました。</p>
+
+  <h2 id="how">仕組み：エディターとサーバーの会話</h2>
+  <p>言語サーバーはエディターとは<b>別のプロセス</b>として動き、ふつうは標準入出力（stdio）でつながります。やり取りは <b>JSON-RPC 2.0</b> の形のメッセージで、答えが要る<b>リクエスト</b>と、送りっぱなしの<b>通知</b>の 2 種類があります。1 回の編集作業はおおよそ次の流れです。</p>
+  <ol class="steps">
+    <li><b>初期化（エディター → サーバー）</b><code>initialize</code> で、エディターが自分にできること（capabilities）を伝え、サーバーは対応している機能を返す。以後は両方が対応している機能だけを使う。</li>
+    <li><b>ファイルを開く（エディター → サーバー）</b><code>textDocument/didOpen</code> でファイルの中身を丸ごと送る。以後、そのファイルについてサーバーはディスクではなくエディターから受け取った内容を正とする。</li>
+    <li><b>編集する（エディター → サーバー）</b>キー入力のたびに <code>textDocument/didChange</code> で変更を送る。差分だけ送るか全文を送るかは初期化のときに決める。</li>
+    <li><b>診断が届く（サーバー → エディター）</b>エラーや警告は <code>textDocument/publishDiagnostics</code> の通知で、サーバーの都合のよいときに送られてくる。エディターは波線を引くだけ。</li>
+    <li><b>問い合わせる（エディター → サーバー）</b>補完・ホバー・定義ジャンプ・参照の検索などは、「このファイルのこの位置で」というリクエストを送り、答えを表示する。</li>
+    <li><b>終了する</b><code>shutdown</code>（リクエスト）のあと <code>exit</code>（通知）でサーバーを止める。</li>
+  </ol>
+  <p>たとえば定義ジャンプのリクエストは次のような形です（実際には前に <code>Content-Length</code> のヘッダーが付きます）。</p>
+<pre><code>{
+  "jsonrpc": "2.0",
+  "id": 7,
+  "method": "textDocument/definition",
+  "params": {
+    "textDocument": { "uri": "file:///work/app/main.go" },
+    "position": { "line": 41, "character": 12 }
+  }
+}</code></pre>
+  <p>位置は 0 始まりの行と列で表します。列（<code>character</code>）の数え方には注意が要ります（<a href="#myth-utf16">よくある誤解</a>を参照）。主な機能とメソッドの対応は次のとおりです。</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>エディターの機能</th><th>メソッド</th><th>補足</th></tr></thead>
+      <tbody>
+        <tr><td>補完</td><td><code>textDocument/completion</code></td><td>候補の一覧を返す。詳しい説明は選んだときに追加で取りに行ける</td></tr>
+        <tr><td>ホバー</td><td><code>textDocument/hover</code></td><td>型やドキュメントを Markdown で返す</td></tr>
+        <tr><td>定義へ移動</td><td><code>textDocument/definition</code></td><td>移動先のファイルと範囲を返す</td></tr>
+        <tr><td>参照の検索</td><td><code>textDocument/references</code></td><td>使っている箇所の一覧</td></tr>
+        <tr><td>リネーム</td><td><code>textDocument/rename</code></td><td>複数ファイルにまたがる書き換えをまとめて返し、エディターが適用する</td></tr>
+        <tr><td>クイックフィックス</td><td><code>textDocument/codeAction</code></td><td>「import を足す」などの修正案</td></tr>
+        <tr><td>整形</td><td><code>textDocument/formatting</code></td><td>書き換え内容を返す</td></tr>
+        <tr><td>セマンティックハイライト（意味に基づく色分け）</td><td><code>textDocument/semanticTokens/*</code></td><td>「これは変数」「これは型」を返し、ハイライトに上乗せする</td></tr>
+        <tr><td>インレイヒント</td><td><code>textDocument/inlayHint</code></td><td>推論した型や引数名をコードの間に表示する</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="premise">LSP が成り立つ前提：言語側の変化</h2>
+  <p>LSP 自体は「質問と答えの形」を決めただけです。キー入力のたびに意味のある答えを返すには、言語側の作りが変わっている必要がありました。</p>
+  <div class="grid3">
+    <div class="card">
+      <h3>コンパイラーをサービスとして作る</h3>
+      <p>一度通して終わりのバッチ型ではなく、解析結果をいつでも問い合わせられる形に作る。C# の Roslyn や TypeScript の tsserver が代表例。書きかけで<b>構文エラーだらけのコードでも</b>、壊れた所を飛ばして答えを返せることが大事。</p>
+    </div>
+    <div class="card">
+      <h3>インクリメンタル解析</h3>
+      <p>1 文字変えるたびにプロジェクト全体を解析し直すと間に合わない。rust-analyzer は Salsa という仕組みで、計算どうしの依存を記録し、変わった入力に関わる計算だけをやり直す。</p>
+    </div>
+    <div class="card">
+      <h3>言語側が公式に配る</h3>
+      <p>Go の gopls、Rust の rust-analyzer のように、言語のチームやその周辺が言語サーバーを保守する。新しい言語では、早い段階から言語サーバーがあることが普及の条件のようになっている。</p>
+    </div>
+  </div>
+  <p class="note">TypeScript は少し特殊で、VS Code は長く tsserver の独自プロトコルを直接使い、ほかのエディターは typescript-language-server などの変換役を通して LSP で使ってきました。2026 年 7 月の TypeScript 7.0 では言語サービスが LSP の上に作り直され、VS Code でも専用の拡張を入れると LSP 経由で使えます（VS Code 本体への組み込みも予定されています）。</p>
+
+  <h2 id="limits">LSP の限界</h2>
+  <ul style="padding-left: 1.2em;">
+    <li><b>最大公約数になる</b>：仕様にあるのは多くの言語に共通する機能だけ。マクロの展開のような言語固有の機能は、サーバーが独自の拡張メソッドを足し、エディター側にも専用の拡張を入れて対応する。</li>
+    <li><b>深いリファクタリングは専用エンジンが強い</b>：JetBrains の IDE は PSI（Program Structure Interface）という独自のコードモデルを持ち続けていて、プロジェクト全体にまたがる細かいリファクタリングでは今も優位な場面がある。</li>
+    <li><b>重くなりやすい</b>：サーバーごとにプロジェクトを読み込んで索引を作るので、大きなリポジトリではメモリを多く使う。1 つのファイルに複数のサーバー（型チェック用・リンター用など）が付くこともある。</li>
+    <li><b>瞬時の構文ハイライトは別の担当</b>：キー入力ごとに即座に色を付けるのは、手元で動く構文パーサーの方が向いている。LSP の semantic tokens は、その上に意味の情報を重ねる役。</li>
+  </ul>
+
+  <h2 id="map">まわりの部品の地図</h2>
+  <p>エディターは、全部を自分で持つアプリから、共通の部品を組み合わせて表示する「シェル」に近づいています。LSP は「意味」の担当で、ほかの役割は別の部品が受け持ちます。</p>
+  <div class="map">
+    <div class="editor">エディター<small>入力・表示・ウィンドウ・キー操作</small></div>
+    <div class="down">それぞれの部品とつながる</div>
+    <div class="groups">
+      <div class="g"><h3>形（構文）</h3><ul><li>tree-sitter</li><li>TextMate 文法</li></ul></div>
+      <div class="g core"><h3>意味（このメモの主役）</h3><ul><li>LSP</li></ul></div>
+      <div class="g"><h3>実行・ビルド</h3><ul><li>DAP</li><li>BSP</li><li>Jupyter</li></ul></div>
+      <div class="g"><h3>整形・設定</h3><ul><li>フォーマッター</li><li>リンター</li><li>EditorConfig</li></ul></div>
+      <div class="g"><h3>エディターの外・環境</h3><ul><li>LSIF / SCIP</li><li>Dev Containers</li></ul></div>
+      <div class="g"><h3>AI</h3><ul><li>MCP</li><li>ACP</li></ul></div>
+    </div>
+  </div>
+  <div class="table-wrap" style="margin-top: 14px;">
+    <table class="parts">
+      <thead><tr><th>部品</th><th>何をするか</th><th>LSP との関係</th></tr></thead>
+      <tbody>
+        <tr><td>tree-sitter</td><td>編集に合わせて構文木を素早く更新するパーサー。ハイライト・折りたたみ・構造的な選択に使う。Neovim・Helix・Zed などの基盤</td><td>LSP が「意味」、こちらは「形」。サーバーを待たずに手元で動く</td></tr>
+        <tr><td>TextMate 文法</td><td>正規表現で書いたハイライトの定義。VS Code のハイライトの土台</td><td>この上に LSP の semantic tokens を重ねる</td></tr>
+        <tr><td>DAP</td><td>ブレークポイント・ステップ実行・変数の確認を共通化する Debug Adapter Protocol。Microsoft が VS Code から切り出した</td><td>LSP のデバッグ版。同じ M+N の発想</td></tr>
+        <tr><td>BSP</td><td>ビルドツールと IDE をつなぐ Build Server Protocol。Scala や Bazel まわりで使われる</td><td>LSP のビルド版。どのファイルをどう組み立てるかを伝える</td></tr>
+        <tr><td>Jupyter</td><td>ノートブックとカーネル（実行環境）の間のメッセージの仕様</td><td>実行と結果の表示を共通化。VS Code の Jupyter 拡張は、汎用の Notebook API の上でこの仕様を使ってカーネルとやり取りする</td></tr>
+        <tr><td>フォーマッター・リンター</td><td>gofmt・rustfmt・Prettier・Ruff・ESLint など。整形と検査をエディターの設定から言語のツールに移した</td><td>コマンドとして独立して動き、LSP の formatting や診断から呼ばれることもある</td></tr>
+        <tr><td>EditorConfig</td><td>インデントや改行コードなどの基本設定を、エディターをまたいで共有するファイル</td><td>設定だけを共通化する小さな部品</td></tr>
+        <tr><td>LSIF / SCIP</td><td>言語サーバー相当の解析結果を前もって計算し、索引として保存する形式</td><td>エディターを開かずに定義ジャンプや参照の検索をするため（Sourcegraph などのコード検索）</td></tr>
+        <tr><td>Dev Containers</td><td>開発環境をコンテナとして定義するオープンな仕様</td><td>言語サーバーやツールを入れた環境ごと共有する</td></tr>
+        <tr><td>MCP</td><td>AI アプリに外部のツールやデータをつなぐ Model Context Protocol</td><td>同じ M+N の発想を AI の接続に使ったもの</td></tr>
+        <tr><td>ACP</td><td>エディターとコーディングエージェントをつなぐ Agent Client Protocol。Zed が提案</td><td>「LSP のエージェント版」を狙い、エージェントごとのエディター対応を不要にする</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="myths">よくある誤解</h2>
+  <details class="myth" id="myth-vscode"><summary>LSP は VS Code 専用の仕組みだ</summary><p>VS Code とともに生まれたが、仕様は公開されていて、Neovim・Emacs・Helix・Zed などが LSP クライアントを持つ。JetBrains の IDE もプラグイン向けに LSP を使う仕組みを用意している。</p></details>
+  <details class="myth" id="myth-disk"><summary>言語サーバーは保存されたファイルをディスクから読んで解析している</summary><p>開いているファイルについては、エディターが <code>didOpen</code>・<code>didChange</code> で送った内容を使う。だから保存していない変更にも補完や診断が効く。</p></details>
+  <details class="myth" id="myth-utf16"><summary>位置の character は「何文字目か」を数えた値だ</summary><p>既定では UTF-16 のコード単位で数える。絵文字など一部の文字は 1 文字で 2 単位になるので、文字数で数えるクライアントは位置がずれる。LSP 3.17 からは、初期化のときに UTF-8 などの数え方を取り決められる。</p></details>
+  <details class="myth" id="myth-highlight"><summary>構文ハイライトも全部 LSP が計算している</summary><p>多くのエディターでは、ハイライトの土台は tree-sitter や TextMate 文法が手元で付ける。LSP の semantic tokens は「これはローカル変数」「これは型」のような意味の色を上から足す役。</p></details>
+
+  <h2 id="related">関連メモ</h2>
+  <ul class="related">
+    <li><a href="mcp.html">MCP の仕組み</a> — 同じ「M×N を M+N にする」発想を、AI アプリとツールの接続に使ったプロトコル</li>
+    <li><a href="tsrs-vs-tsgo.html">tsrs と tsgo の比較</a> — TypeScript の新しい実装で、言語サーバー対応がどこまで進んでいるか</li>
+  </ul>
+
+  <h2 id="sources">参考</h2>
+  <ul class="sources">
+    <li><a href="https://microsoft.github.io/language-server-protocol/">Language Server Protocol（公式サイト）</a></li>
+    <li><a href="https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/">LSP Specification 3.17</a></li>
+    <li><a href="https://code.visualstudio.com/blogs/2016/06/27/common-language-protocol">A Common Protocol for Languages（VS Code ブログ、2016 年）</a></li>
+    <li><a href="https://microsoft.github.io/debug-adapter-protocol/">Debug Adapter Protocol</a></li>
+    <li><a href="https://build-server-protocol.github.io/">Build Server Protocol</a></li>
+    <li><a href="https://tree-sitter.github.io/tree-sitter/">Tree-sitter</a></li>
+    <li><a href="https://github.com/salsa-rs/salsa">Salsa</a></li>
+    <li><a href="https://github.com/sourcegraph/scip">SCIP Code Intelligence Protocol</a></li>
+    <li><a href="https://editorconfig.org/">EditorConfig</a></li>
+    <li><a href="https://containers.dev/">Development Containers</a></li>
+    <li><a href="https://agentclientprotocol.com/">Agent Client Protocol</a></li>
+  </ul>
+
+  <footer id="memo-backlink"><a href="index.html">&larr; 一覧に戻る</a></footer>
+</div>
+
+<script>
+document.querySelectorAll('.tabs').forEach(group => {
+  group.addEventListener('click', e => {
+    const tab = e.target.closest('.tab');
+    if (!tab) return;
+    group.querySelectorAll('.tab').forEach(t => {
+      const on = t === tab;
+      t.setAttribute('aria-selected', String(on));
+      document.getElementById(t.dataset.panel).hidden = !on;
+    });
+  });
+});
+</script>
+
+<script type="application/json" id="memo-quiz">
+[
+  {
+    "q": "自作の新しい言語で、VS Code・Neovim・Helix のどれでも補完と定義ジャンプを使えるようにしたい。いちばん手間が少ないのは？",
+    "choices": ["エディターごとに補完プラグインを書く", "その言語の言語サーバーを 1 つ作る", "各エディターの TextMate 文法を用意する"],
+    "answer": 1,
+    "explain": "言語側は言語サーバーを 1 つ作れば、LSP クライアントを内蔵する Neovim・Helix ではそのまま使え、VS Code でもサーバーを起動する薄い拡張を足すだけで同じ機能が使える。",
+    "ref": "#why"
+  },
+  {
+    "q": "まだ保存していない変更を含むファイルでも、言語サーバーが正しい補完を返せるのはなぜ？",
+    "choices": ["エディターが didOpen・didChange で編集中の内容をサーバーに送っているから", "サーバーが一定間隔でディスクを読み直しているから", "補完はエディター側だけで計算しているから"],
+    "answer": 0,
+    "explain": "開いているファイルについて、サーバーはディスクではなくエディターから受け取った内容を正として解析する。",
+    "ref": "#how"
+  },
+  {
+    "q": "書きかけで閉じ括弧が足りないコードでも補完が出る。言語サーバーの裏の解析エンジンに求められている性質は？",
+    "choices": ["コンパイルが成功したときだけ結果を返すこと", "毎回プロジェクト全体を最初から解析し直すこと", "壊れた所を飛ばして、残りの部分から答えを返せること"],
+    "answer": 2,
+    "explain": "エディターの中のコードはほとんどの時間「書きかけ」なので、エラーがあっても止まらずに解析を続けられることが前提になる。",
+    "ref": "#premise"
+  },
+  {
+    "q": "自作の LSP クライアントで、絵文字を含む行だけ補完の挿入位置が少しずれる。まず疑うべきことは？",
+    "choices": ["サーバーが行番号を 1 始まりで返している", "列を文字数で数えていて、UTF-16 のコード単位とずれている", "didChange で全文を送っていない"],
+    "answer": 1,
+    "explain": "LSP の位置の character は既定で UTF-16 のコード単位。絵文字のように 2 単位になる文字があると、文字数で数えた位置とずれる。",
+    "ref": "#myth-utf16"
+  },
+  {
+    "q": "キー入力のたびに、サーバーの応答を待たず即座にコードへ色を付けたい。いちばん向いている部品は？",
+    "choices": ["LSP の semantic tokens", "DAP", "tree-sitter"],
+    "answer": 2,
+    "explain": "tree-sitter は手元で構文木をインクリメンタルに更新するので即座に色を付けられる。semantic tokens はその上に意味の色を重ねる役。",
+    "ref": "#map"
+  }
+]
+</script>
+</body>
+</html>
